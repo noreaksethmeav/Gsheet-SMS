@@ -10,7 +10,7 @@ import type {
 
 export const SCHOOL_NAME_KM = 'វិទ្យាល័យ សុខអាន ត្រាំខ្នារ';
 export const SCHOOL_NAME_EN = 'Sok An Tram Knar High School';
-export const SCHOOL_LOGO_URL = '/assets/aistudio/image_83da4406.png';
+export const SCHOOL_LOGO_URL = `${import.meta.env.BASE_URL}assets/aistudio/image_83da4406.png`;
 
 export const DATABASE_SPREADSHEET_TITLE = 'SATKHS_School_Database';
 
