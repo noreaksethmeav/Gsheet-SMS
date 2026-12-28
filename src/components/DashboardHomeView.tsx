@@ -408,7 +408,9 @@ export function DashboardHomeView({
   const quickActions = [
     { key: 'score_input', titleKm: 'បញ្ចូលពិន្ទុ', titleEn: 'Score Input', icon: FileEdit },
     { key: 'ranking_report', titleKm: 'របាយការណ៍ចំណាត់ថ្នាក់', titleEn: 'Ranking Report', icon: BarChart3 },
-    { key: 'student_cards', titleKm: 'បណ្ណសម្គាល់ខ្លួនសិស្ស', titleEn: 'Student ID Cards', icon: IdCard },
+    ...(activeRole === 'SUPER_ADMIN'
+      ? [{ key: 'student_cards', titleKm: 'បណ្ណសម្គាល់ខ្លួនសិស្ស', titleEn: 'Student ID Cards', icon: IdCard }]
+      : []),
     { key: 'attendance', titleKm: 'វត្តមានប្រចាំថ្ងៃ', titleEn: 'Daily Attendance', icon: ClipboardCheck },
     { key: 'auto_timetable', titleKm: 'កាលវិភាគសិក្សា', titleEn: 'Auto-Timetable', icon: CalendarClock },
     ...(!isTeacherPhoneSession

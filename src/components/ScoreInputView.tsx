@@ -36,13 +36,38 @@ export function ScoreInputView({
     [activeRole, activeTeacherId, db.teachers, db.accounts, db.classes, db.subjects]
   );
 
-  const nonAggTerms = EXAM_TERMS.filter((t) => !t.isAggregate);
+  const nonAggTerms = useMemo(() => EXAM_TERMS.filter((t) => !t.isAggregate), []);
+  const lockedTerms = useMemo(() => db.config.lockedTerms ?? [], [db.config.lockedTerms]);
+  const lockedTermsKey = lockedTerms.join('|');
+
+  const isTermEntryLocked = (t: (typeof nonAggTerms)[number], locked: string[]) =>
+    locked.includes(t.id) ||
+    (t.semester === 1 && locked.includes('SEM_1')) ||
+    (t.semester === 2 && locked.includes('SEM_2'));
+
+  const firstUnlockedTerm = useMemo(
+    () => nonAggTerms.find((t) => !isTermEntryLocked(t, lockedTerms)) ?? null,
+    [nonAggTerms, lockedTerms]
+  );
+
   const [classCode, setClassCode] = useState(scope.allowedClasses[0]?.classCode ?? '');
-  const [termId, setTermId] = useState(nonAggTerms[0]?.id ?? 'nov');
+  const [termId, setTermId] = useState(
+    () => (nonAggTerms.find((t) => !isTermEntryLocked(t, lockedTerms)) ?? nonAggTerms[0])?.id ?? 'nov'
+  );
   const [subjectCode, setSubjectCode] = useState(scope.allowedSubjects[0] ?? '');
   const [drafts, setDrafts] = useState<Record<string, string>>({});
   const [confirmOpen, setConfirmOpen] = useState(false);
   const [saving, setSaving] = useState(false);
+
+  // Auto-catch unlocked Month/Semester whenever locked terms change
+  useEffect(() => {
+    const cur = nonAggTerms.find((t) => t.id === termId);
+    if ((!cur || isTermEntryLocked(cur, lockedTerms)) && firstUnlockedTerm) {
+      setTermId(firstUnlockedTerm.id);
+    }
+    // Intentionally re-run when lock configuration changes, without overriding manual dropdown selection
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [lockedTermsKey, firstUnlockedTerm?.id]);
 
   // Keep selections valid when role/teacher sync scope updates
   useEffect(() => {
@@ -53,10 +78,7 @@ export function ScoreInputView({
 
   const selectedClass = scope.allowedClasses.find((c) => c.classCode === classCode) ?? null;
   const activeTermObj = nonAggTerms.find((t) => t.id === termId) ?? null;
-  const isTermLocked =
-    (db.config.lockedTerms ?? []).includes(termId) ||
-    (activeTermObj?.semester === 1 && (db.config.lockedTerms ?? []).includes('SEM_1')) ||
-    (activeTermObj?.semester === 2 && (db.config.lockedTerms ?? []).includes('SEM_2'));
+  const isTermLocked = activeTermObj ? isTermEntryLocked(activeTermObj, lockedTerms) : false;
 
   const availableSubjects = useMemo(() => {
     if (!selectedClass) return [];
@@ -188,26 +210,14 @@ export function ScoreInputView({
 
   return (
     <div className="space-y-5">
-      <div className="flex flex-wrap items-end justify-between gap-4">
-        <div>
-          <p className="text-xs font-medium text-emerald-700">១. បញ្ចូលពិន្ទុ</p>
-          <h1 className="text-2xl font-bold tracking-tight text-slate-900">
-            Score Input
-          </h1>
-          <p className="mt-1 text-sm text-slate-600">
-            Enter and update student scores directly in the Google Sheets <span className="font-mono text-xs">Scores</span> tab.
-          </p>
-        </div>
-
-        <button
-          type="button"
-          onClick={() => setConfirmOpen(true)}
-          disabled={isTermLocked || !selectedClass || !activeSubjectEntry || dirtyCount === 0 || invalidCount > 0}
-          className="inline-flex items-center gap-2 rounded-lg bg-emerald-600 px-4 py-2 text-sm font-semibold text-white hover:bg-emerald-700 transition-colors disabled:opacity-50 whitespace-nowrap shrink-0"
-        >
-          {isTermLocked ? <Lock className="h-4 w-4" /> : <Save className="h-4 w-4" />}
-          {isTermLocked ? 'Term Locked' : `Save to Sheets${dirtyCount > 0 ? ` (${dirtyCount})` : ''}`}
-        </button>
+      <div>
+        <p className="text-xs font-medium text-emerald-700">១. បញ្ចូលពិន្ទុ</p>
+        <h1 className="text-2xl font-bold tracking-tight text-slate-900">
+          Score Input
+        </h1>
+        <p className="mt-1 text-sm text-slate-600">
+          Enter and update student scores directly in the Google Sheets <span className="font-mono text-xs">Scores</span> tab.
+        </p>
       </div>
 
       {isTermLocked && (
@@ -256,11 +266,14 @@ export function ScoreInputView({
             onChange={(e) => setTermId(e.target.value)}
             className="w-full rounded-lg border border-slate-200 bg-white px-3 py-2 text-sm text-slate-900 focus:border-emerald-500 focus:outline-none focus:ring-2 focus:ring-emerald-500/20"
           >
-            {nonAggTerms.map((t) => (
-              <option key={t.id} value={t.id}>
-                {t.labelEn} ({t.labelKm})
-              </option>
-            ))}
+            {nonAggTerms.map((t) => {
+              const locked = isTermEntryLocked(t, lockedTerms);
+              return (
+                <option key={t.id} value={t.id}>
+                  {t.labelEn} ({t.labelKm}){locked ? ' · Locked' : ''}
+                </option>
+              );
+            })}
           </select>
         </label>
 
@@ -301,7 +314,6 @@ export function ScoreInputView({
                   <th className="px-4 py-3 w-14">#</th>
                   <th className="px-4 py-3">Student ID</th>
                   <th className="px-4 py-3">Khmer Name</th>
-                  <th className="px-4 py-3 hidden sm:table-cell">English Name</th>
                   <th className="px-4 py-3 w-16">Gender</th>
                   <th className="px-4 py-3 w-40">
                     Score (0–{maxScore})
@@ -327,9 +339,6 @@ export function ScoreInputView({
                       </td>
                       <td className="px-4 py-2.5 font-medium text-slate-900">
                         {st.khmerName}
-                      </td>
-                      <td className="px-4 py-2.5 text-slate-600 hidden sm:table-cell">
-                        {st.englishName}
                       </td>
                       <td className="px-4 py-2.5 text-xs text-slate-600">{st.gender}</td>
                       <td className="px-4 py-2">
@@ -378,6 +387,39 @@ export function ScoreInputView({
             </table>
           </div>
         )}
+      </div>
+
+      {/* Bottom Save Bar */}
+      <div className="sticky bottom-0 z-10 flex flex-wrap items-center justify-between gap-3 rounded-xl border border-slate-200 bg-white/95 px-4 py-3 shadow-sm backdrop-blur">
+        <div className="text-xs text-slate-600">
+          {isTermLocked ? (
+            <span className="inline-flex items-center gap-1.5 font-medium text-rose-700">
+              <Lock className="h-3.5 w-3.5" />
+              Term locked ({activeTermObj?.labelEn ?? termId})
+            </span>
+          ) : invalidCount > 0 ? (
+            <span className="font-medium text-rose-700">
+              {invalidCount} score(s) out of range (0–{maxScore}). Fix before saving.
+            </span>
+          ) : dirtyCount > 0 ? (
+            <span className="font-medium text-emerald-700">
+              {dirtyCount} unsaved change(s) ready to save to Google Sheets.
+            </span>
+          ) : (
+            <span>
+              Showing {classStudents.length} student(s) · {activeTermObj?.labelEn ?? termId}
+            </span>
+          )}
+        </div>
+        <button
+          type="button"
+          onClick={() => setConfirmOpen(true)}
+          disabled={isTermLocked || !selectedClass || !activeSubjectEntry || dirtyCount === 0 || invalidCount > 0}
+          className="inline-flex items-center gap-2 rounded-lg bg-emerald-600 px-5 py-2.5 text-sm font-semibold text-white hover:bg-emerald-700 transition-colors disabled:opacity-50 whitespace-nowrap shrink-0"
+        >
+          {isTermLocked ? <Lock className="h-4 w-4" /> : <Save className="h-4 w-4" />}
+          {isTermLocked ? 'Term Locked' : `Save to Sheets${dirtyCount > 0 ? ` (${dirtyCount})` : ''}`}
+        </button>
       </div>
 
       <ConfirmModal

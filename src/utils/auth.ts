@@ -69,3 +69,36 @@ export const logout = async () => {
   await auth.signOut();
   cachedAccessToken = null;
 };
+
+export const formatGoogleSignInError = (err: unknown): string => {
+  const code =
+    typeof err === 'object' && err !== null && 'code' in err
+      ? String((err as { code?: unknown }).code || '')
+      : '';
+  const message =
+    err instanceof Error ? err.message : '';
+  const host =
+    typeof window !== 'undefined' ? window.location.hostname : 'this domain';
+
+  switch (code) {
+    case 'auth/unauthorized-domain':
+      return `Google Sign-In is blocked on ${host} (auth/unauthorized-domain). Add "${host}" in Firebase Console → Authentication → Settings → Authorized domains.`;
+    case 'auth/popup-blocked':
+      return 'Your browser blocked the Google Sign-In pop-up (auth/popup-blocked). Allow pop-ups for this site in the address bar and try again.';
+    case 'auth/popup-closed-by-user':
+    case 'auth/cancelled-popup-request':
+      return 'Sign-in window was closed before finishing. Please try again.';
+    case 'auth/network-request-failed':
+      return 'Network error during Google Sign-In (auth/network-request-failed). Check your internet connection and try again.';
+    case 'auth/operation-not-allowed':
+      return 'Google Sign-In is disabled (auth/operation-not-allowed). Enable Google under Firebase Console → Authentication → Sign-in method.';
+    case 'auth/internal-error':
+      return `Google Sign-In encountered an error (auth/internal-error). Check Firebase Authorized domains and OAuth Authorized JavaScript origins for "${host}".`;
+    default:
+      if (code) {
+        return `Google Sign-In failed (${code}).${message ? ` ${message}` : ' Please try again.'}`;
+      }
+      return message || 'Sign-in was cancelled or blocked. Please allow pop-ups and try again.';
+  }
+};
+

@@ -1,26 +1,31 @@
-import { useCallback, useEffect, useMemo, useState } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import type { User } from 'firebase/auth';
 import {
   ArrowUpCircle,
   Award,
   BarChart2,
+  BookMarked,
   BookOpen,
   Calendar,
   CalendarClock,
   ChevronDown,
   ChevronRight,
   ClipboardCheck,
+  ClipboardList,
   Database,
   ExternalLink,
   FileSpreadsheet,
+  FileText,
   Home,
   IdCard,
   KeyRound,
+  ListChecks,
   Lock,
   LogOut,
   Menu,
   RefreshCw,
   Settings,
+  Smartphone,
   UserCheck,
   Users,
   X,
@@ -40,6 +45,7 @@ import {
 } from './utils/analytics';
 import {
   clearAccessToken,
+  formatGoogleSignInError,
   googleSignIn,
   initAuth,
   logout,
@@ -103,10 +109,14 @@ import { ClassesCurriculumAccountsView } from './components/ClassesCurriculumAcc
 import { ConfirmModal } from './components/ConfirmModal';
 import { DashboardHomeView } from './components/DashboardHomeView';
 import { DatabaseManagerView } from './components/DatabaseManagerView';
+import { EvaluationDecisionsView } from './components/EvaluationDecisionsView';
+import { ExamAttendanceView } from './components/ExamAttendanceView';
+import { HonorCertificatesView } from './components/HonorCertificatesView';
 import { ImportExportHubView } from './components/ImportExportHubView';
 import { RankingReportView } from './components/RankingReportView';
 import { ScoreAuditView } from './components/ScoreAuditView';
 import { ScoreInputView } from './components/ScoreInputView';
+import { ScoreTranscriptView } from './components/ScoreTranscriptView';
 import {
   AcademicYearsView,
   AnnualPromotionView,
@@ -122,6 +132,7 @@ import { StudentIDCardsView, StudentStatsView } from './components/StudentStatsA
 import { SummaryAFView } from './components/SummaryAFView';
 import { TeachersStaffView } from './components/TeachersStaffView';
 import { ToastStack, type ToastMessage } from './components/Toast';
+import { TrackingBookView } from './components/TrackingBookView';
 
 type MenuKey =
   | 'home'
@@ -134,6 +145,11 @@ type MenuKey =
   | 'score_audit'
   | 'ranking_report'
   | 'summary_af'
+  | 'score_transcript'
+  | 'exam_attendance'
+  | 'tracking_book'
+  | 'honor_certificates'
+  | 'evaluation_decisions'
   | 'classes_curriculum_accounts'
   | 'attendance'
   | 'auto_timetable'
@@ -157,6 +173,11 @@ const MENU_TITLES: Record<MenuKey, string> = {
   score_audit: '៣. សវនកម្មពិន្ទុ · Score Audit',
   ranking_report: '៤. របាយការណ៍ចំណាត់ថ្នាក់ · Ranking Report',
   summary_af: '៥. បូកសរុបនិទ្ទេស · Summary A–F',
+  score_transcript: '៦. បញ្ជីសម្រង់ពិន្ទុ · Score Transcript',
+  exam_attendance: '៧. បញ្ជីវត្តមានប្រឡង · Exam Attendance',
+  tracking_book: '៨. សៀវភៅតាមដាន · Tracking Book',
+  honor_certificates: '៩. ប័ណ្ណសរសើរ (Top 1–5) · Certificates',
+  evaluation_decisions: '១០. វាយតម្លៃ និងសម្រេចចិត្ត · Evaluation',
   classes_curriculum_accounts: 'ថ្នាក់ កម្មវិធីសិក្សា និងគណនី',
   attendance: 'វត្តមានប្រចាំថ្ងៃ · Daily Attendance',
   auto_timetable: 'កាលវិភាគសិក្សា · Academic Timetable',
@@ -168,7 +189,12 @@ const MENU_TITLES: Record<MenuKey, string> = {
   database_manager: 'មូលដ្ឋានទិន្នន័យ Google Sheet',
 };
 
+const AUTO_SYNC_INTERVAL_MS = 15_000;
+
 export default function App() {
+  const isAutoSyncingRef = useRef(false);
+  const isSavingRef = useRef(false);
+  const saveSeqRef = useRef(0);
   const [isCheckingAuth, setIsCheckingAuth] = useState(true);
   const [needsAuth, setNeedsAuth] = useState(true);
   const [user, setUser] = useState<User | null>(null);
@@ -196,6 +222,7 @@ export default function App() {
 
   const [reconcileOpen, setReconcileOpen] = useState(false);
   const [reconciling, setReconciling] = useState(false);
+  const [installGuideOpen, setInstallGuideOpen] = useState(false);
   const [pendingQrStudentId, setPendingQrStudentId] = useState<string | null>(() => {
     const intent = readQrIntentFromLocation();
     if (intent && typeof window !== 'undefined' && window.history?.replaceState) {
@@ -324,8 +351,8 @@ export default function App() {
         setNeedsAuth(false);
         setPreviewRole('SUPER_ADMIN');
       }
-    } catch {
-      setAuthNotice('Sign-in was cancelled or blocked. Please allow pop-ups and try again.');
+    } catch (err) {
+      setAuthNotice(formatGoogleSignInError(err));
     } finally {
       setIsLoggingIn(false);
     }
@@ -489,6 +516,8 @@ export default function App() {
         });
         return;
       }
+      isSavingRef.current = true;
+      saveSeqRef.current += 1;
       try {
         if (accessToken && db.spreadsheetId) {
           await saveDatabaseTabs(accessToken, db.spreadsheetId, updates);
@@ -516,10 +545,71 @@ export default function App() {
         const msg = err instanceof Error ? err.message : 'Failed to save changes to Google Sheets.';
         pushToast({ tone: 'error', text: msg });
         throw err;
+      } finally {
+        isSavingRef.current = false;
       }
     },
     [accessToken, db, handleAuthExpired, pushToast]
   );
+
+  // Silent 15s auto-sync from Google Sheets (paused when tab is hidden or saving)
+  useEffect(() => {
+    const spreadsheetId = db?.spreadsheetId || '';
+    const scriptUrl = db?.config.appsScriptUrl || getStoredAppsScriptUrl();
+    const canSyncGoogle = Boolean(accessToken && spreadsheetId);
+    const canSyncAppsScript = Boolean(!accessToken && scriptUrl && (teacherSession || studentSession));
+    if (!db || (!canSyncGoogle && !canSyncAppsScript)) return;
+
+    let cancelled = false;
+    const runSync = async () => {
+      if (
+        cancelled ||
+        document.hidden ||
+        loadingDb ||
+        isAutoSyncingRef.current ||
+        isSavingRef.current
+      ) {
+        return;
+      }
+      isAutoSyncingRef.current = true;
+      const startSeq = saveSeqRef.current;
+      try {
+        if (canSyncGoogle) {
+          const latest = await loadSchoolDatabase(accessToken!, spreadsheetId);
+          if (cancelled || isSavingRef.current || saveSeqRef.current !== startSeq) return;
+          if (latest.config.appsScriptUrl) {
+            setStoredAppsScriptUrl(latest.config.appsScriptUrl);
+          }
+          syncTeacherAuthIndex(latest);
+          void saveOfflineSnapshot(latest);
+          setDb(latest);
+        } else if (canSyncAppsScript && scriptUrl) {
+          const live = await loadDatabaseViaAppsScript(scriptUrl);
+          if (cancelled || isSavingRef.current || saveSeqRef.current !== startSeq) return;
+          syncTeacherAuthIndex(live);
+          void saveOfflineSnapshot(live);
+          if (teacherSession) {
+            setDb(buildTeacherPortalDatabase(teacherSession, live));
+          } else {
+            setDb(live);
+          }
+        }
+      } catch (err: unknown) {
+        if (err instanceof SheetsAuthError) {
+          handleAuthExpired();
+        }
+        // Keep silent on transient background polling errors; manual Sync Sheet reports details
+      } finally {
+        isAutoSyncingRef.current = false;
+      }
+    };
+
+    const timerId = window.setInterval(runSync, AUTO_SYNC_INTERVAL_MS);
+    return () => {
+      cancelled = true;
+      window.clearInterval(timerId);
+    };
+  }, [accessToken, db?.spreadsheetId, db?.config.appsScriptUrl, loadingDb, teacherSession, studentSession, handleAuthExpired]);
 
   const mismatches = useMemo(() => {
     if (!db) return [];
@@ -733,6 +823,11 @@ export default function App() {
   }
 
   const go = (key: MenuKey) => {
+    if (key === 'student_cards' && activeRole !== 'SUPER_ADMIN') {
+      setActiveMenu('home');
+      setMobileMenuOpen(false);
+      return;
+    }
     setActiveMenu(key);
     setMobileMenuOpen(false);
   };
@@ -752,7 +847,18 @@ export default function App() {
     }`;
 
   const isStudentsActive = ['students_roster', 'student_stats', 'student_cards'].includes(activeMenu);
-  const isExamsActive = ['score_input', 'checking_scores', 'score_audit', 'ranking_report', 'summary_af'].includes(activeMenu);
+  const isExamsActive = [
+    'score_input',
+    'checking_scores',
+    'score_audit',
+    'ranking_report',
+    'summary_af',
+    'score_transcript',
+    'exam_attendance',
+    'tracking_book',
+    'honor_certificates',
+    'evaluation_decisions',
+  ].includes(activeMenu);
   const isSettingsActive = ['settings_locks', 'settings_years', 'settings_promotion', 'database_manager'].includes(activeMenu);
 
   const SidebarContent = (
@@ -850,14 +956,16 @@ export default function App() {
                 <BarChart2 className="h-3.5 w-3.5 shrink-0 text-[#D4A56A]" />
                 <span className="truncate">ស្ថិតិសិស្សតាមថ្នាក់</span>
               </button>
-              <button
-                type="button"
-                onClick={() => go('student_cards')}
-                className={subBtnClass(activeMenu === 'student_cards')}
-              >
-                <IdCard className="h-3.5 w-3.5 shrink-0 text-[#D4A56A]" />
-                <span className="truncate">បណ្ណសម្គាល់ខ្លួនសិស្ស</span>
-              </button>
+              {activeRole === 'SUPER_ADMIN' && (
+                <button
+                  type="button"
+                  onClick={() => go('student_cards')}
+                  className={subBtnClass(activeMenu === 'student_cards')}
+                >
+                  <IdCard className="h-3.5 w-3.5 shrink-0 text-[#D4A56A]" />
+                  <span className="truncate">បណ្ណសម្គាល់ខ្លួនសិស្ស</span>
+                </button>
+              )}
             </div>
           )}
         </div>
@@ -895,6 +1003,26 @@ export default function App() {
               </button>
               <button type="button" onClick={() => go('summary_af')} className={subBtnClass(activeMenu === 'summary_af')}>
                 <span className="truncate">៥. បូកសរុបនិទ្ទេស</span>
+              </button>
+              <button type="button" onClick={() => go('score_transcript')} className={subBtnClass(activeMenu === 'score_transcript')}>
+                <FileText className="h-3.5 w-3.5 shrink-0 text-[#D4A56A]" />
+                <span className="truncate">៦. បញ្ជីសម្រង់ពិន្ទុ</span>
+              </button>
+              <button type="button" onClick={() => go('exam_attendance')} className={subBtnClass(activeMenu === 'exam_attendance')}>
+                <ClipboardList className="h-3.5 w-3.5 shrink-0 text-[#D4A56A]" />
+                <span className="truncate">៧. បញ្ជីវត្តមានប្រឡង</span>
+              </button>
+              <button type="button" onClick={() => go('tracking_book')} className={subBtnClass(activeMenu === 'tracking_book')}>
+                <BookMarked className="h-3.5 w-3.5 shrink-0 text-[#D4A56A]" />
+                <span className="truncate">៨. សៀវភៅតាមដាន</span>
+              </button>
+              <button type="button" onClick={() => go('honor_certificates')} className={subBtnClass(activeMenu === 'honor_certificates')}>
+                <Award className="h-3.5 w-3.5 shrink-0 text-[#D4A56A]" />
+                <span className="truncate">៩. ប័ណ្ណសរសើរ (Top 1–5)</span>
+              </button>
+              <button type="button" onClick={() => go('evaluation_decisions')} className={subBtnClass(activeMenu === 'evaluation_decisions')}>
+                <ListChecks className="h-3.5 w-3.5 shrink-0 text-[#D4A56A]" />
+                <span className="truncate">១០. វាយតម្លៃ និងសម្រេចចិត្ត</span>
               </button>
             </div>
           )}
@@ -1025,7 +1153,15 @@ export default function App() {
       </nav>
 
       {/* Bottom Connected Google Sheet Footer */}
-      <div className="border-t border-[#7B2830] px-4 py-3 text-xs space-y-2 shrink-0 bg-[#4E1016]">
+      <div className="border-t border-[#7B2830] px-4 py-3 text-xs space-y-2.5 shrink-0 bg-[#4E1016]">
+        <button
+          type="button"
+          onClick={() => setInstallGuideOpen(true)}
+          className="flex w-full items-center justify-center gap-2 rounded-lg border border-[#B8895A]/70 bg-[#6A2023] px-3 py-2 text-[12px] font-semibold text-[#FBE6BE] hover:bg-[#7A2D28] transition-colors"
+        >
+          <Smartphone className="h-3.5 w-3.5 shrink-0 text-[#E0B073]" />
+          <span className="truncate">ដំឡើងកម្មវិធីលើទូរស័ព្ទ</span>
+        </button>
         {isGoogleSession && db.spreadsheetId ? (
           <a
             href={`https://docs.google.com/spreadsheets/d/${db.spreadsheetId}/edit`}
@@ -1144,7 +1280,13 @@ export default function App() {
                   <span className="text-slate-500">Role View:</span>
                   <select
                     value={previewRole}
-                    onChange={(e) => setPreviewRole(e.target.value as UserRole)}
+                    onChange={(e) => {
+                      const nextRole = e.target.value as UserRole;
+                      setPreviewRole(nextRole);
+                      if (nextRole !== 'SUPER_ADMIN' && activeMenu === 'student_cards') {
+                        setActiveMenu('home');
+                      }
+                    }}
                     className="rounded-md border border-slate-200 bg-white px-2 py-1 text-xs font-medium text-slate-800"
                   >
                     {(['SUPER_ADMIN', 'CO_ADMIN', 'PRINCIPAL', 'TEACHER'] as UserRole[]).map((r) => (
@@ -1309,7 +1451,7 @@ export default function App() {
             />
           )}
 
-          {activeMenu === 'student_cards' && (
+          {activeMenu === 'student_cards' && activeRole === 'SUPER_ADMIN' && (
             <StudentIDCardsView
               db={
                 isTeacherPhoneSession && authorizedClasses.length > 0
@@ -1397,6 +1539,26 @@ export default function App() {
               analytics={analytics}
               onExportToGoogleSheet={handleExportToGoogleSheet}
             />
+          )}
+
+          {activeMenu === 'score_transcript' && (
+            <ScoreTranscriptView db={db} authorizedClasses={authorizedClasses} />
+          )}
+
+          {activeMenu === 'exam_attendance' && (
+            <ExamAttendanceView db={db} authorizedClasses={authorizedClasses} />
+          )}
+
+          {activeMenu === 'tracking_book' && (
+            <TrackingBookView db={db} authorizedClasses={authorizedClasses} />
+          )}
+
+          {activeMenu === 'honor_certificates' && (
+            <HonorCertificatesView db={db} authorizedClasses={authorizedClasses} />
+          )}
+
+          {activeMenu === 'evaluation_decisions' && (
+            <EvaluationDecisionsView db={db} authorizedClasses={authorizedClasses} />
           )}
 
           {activeMenu === 'classes_curriculum_accounts' && (
@@ -1919,6 +2081,56 @@ export default function App() {
           </div>
         );
       })()}
+
+      {installGuideOpen && (
+        <div
+          className="fixed inset-0 z-50 flex items-center justify-center bg-slate-900/50 p-4 no-print"
+          role="dialog"
+          aria-modal="true"
+        >
+          <div className="w-full max-w-md rounded-xl border border-[#E7DAC6] bg-white shadow-xl overflow-hidden">
+            <div className="flex items-center justify-between border-b border-[#E7DAC6] bg-[#FAF5EC] px-5 py-4">
+              <h3 className="flex items-center gap-2 text-sm font-bold text-[#2B1512]">
+                <Smartphone className="h-4 w-4 text-[#721821]" />
+                ដំឡើងកម្មវិធីលើអេក្រង់ទូរស័ព្ទ
+              </h3>
+              <button
+                type="button"
+                onClick={() => setInstallGuideOpen(false)}
+                className="text-[#7A6258] hover:text-[#2B1512]"
+                aria-label="Close"
+              >
+                <X className="h-4 w-4" />
+              </button>
+            </div>
+            <div className="space-y-4 p-5 text-xs sm:text-sm text-[#4A322A]">
+              <div>
+                <p className="font-bold text-[#721821]">iOS (iPhone / iPad - Safari)</p>
+                <ol className="mt-1 list-decimal list-inside space-y-1 text-[#6A5248]">
+                  <li>បើកគេហទំព័រនេះតាមកម្មវិធី Safari</li>
+                  <li>ចុចប៊ូតុង Share (រូបសញ្ញាព្រួញឡើងលើ)</li>
+                  <li>ជ្រើសរើស «Add to Home Screen» រួចចុច «Add»</li>
+                </ol>
+              </div>
+              <div>
+                <p className="font-bold text-[#721821]">Android (Chrome)</p>
+                <ol className="mt-1 list-decimal list-inside space-y-1 text-[#6A5248]">
+                  <li>បើកគេហទំព័រនេះតាមកម្មវិធី Chrome</li>
+                  <li>ចុចម៉ឺនុយ (⋮) នៅជ្រុងខាងស្តាំលើ</li>
+                  <li>ជ្រើសរើស «Install app» ឬ «Add to Home screen»</li>
+                </ol>
+              </div>
+              <button
+                type="button"
+                onClick={() => setInstallGuideOpen(false)}
+                className="w-full rounded-lg bg-[#721821] px-4 py-2 text-xs font-semibold text-white hover:bg-[#5B1118]"
+              >
+                យល់ព្រម · Got it
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
 
       <ToastStack
         toasts={toasts}
