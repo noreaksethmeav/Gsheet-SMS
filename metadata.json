@@ -1,0 +1,6 @@
+{
+  "name": "Sok An Tram Knar High School",
+  "description": "Google Sheets-powered school management system featuring multi-criteria exam analytics, combined ranking reports, A-F summaries, two-way teacher assignment sync, and smart auto-timetable scheduling.",
+  "requestFramePermissions": [],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}
