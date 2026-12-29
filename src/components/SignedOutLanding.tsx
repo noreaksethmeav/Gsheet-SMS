@@ -1,8 +1,9 @@
 import { useState } from 'react';
-import { Eye, EyeOff, LogIn, QrCode, Smartphone, UserPlus, X } from 'lucide-react';
+import { Eye, EyeOff, LogIn, QrCode, RefreshCw, Smartphone, UserPlus, X } from 'lucide-react';
 import angkorSunrise from '../assets/images/angkor_sunrise_1798209723320.jpg';
 import { SCHOOL_LOGO_URL, SCHOOL_NAME_EN, getSchoolName } from '../constants/moeys';
 import { LanguageSwitcher, useLanguage } from '../i18n/LanguageContext';
+import { generateAutoUserId } from '../utils/teacherAuth';
 
 export function SignedOutLanding({
   onSignIn,
@@ -32,8 +33,8 @@ export function SignedOutLanding({
   const [password, setPassword] = useState('');
   const [showPassword, setShowPassword] = useState(false);
 
-  // Student self-registration fields
-  const [regStudentId, setRegStudentId] = useState('');
+  // Student / user self-registration fields (auto-generated User ID)
+  const [regStudentId, setRegStudentId] = useState(() => generateAutoUserId());
   const [regFullName, setRegFullName] = useState('');
   const [regPhone, setRegPhone] = useState('');
   const [regClass, setRegClass] = useState('');
@@ -51,13 +52,12 @@ export function SignedOutLanding({
 
   const handleLoginSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
+    setFormNotice(null);
     setSubmitting(true);
     try {
       const err = await onTeacherSignIn(identifier, password);
       if (err) {
         setFormNotice({ tone: 'error', text: err });
-      } else {
-        setFormNotice(null);
       }
     } finally {
       setSubmitting(false);
@@ -66,10 +66,13 @@ export function SignedOutLanding({
 
   const handleRegisterSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
+    setFormNotice(null);
     setSubmitting(true);
     try {
+      const autoId = regStudentId.trim() || generateAutoUserId();
+      if (!regStudentId.trim()) setRegStudentId(autoId);
       const err = await onStudentRegister({
-        studentId: regStudentId,
+        studentId: autoId,
         fullName: regFullName,
         phone: regPhone,
         classCode: regClass,
@@ -77,8 +80,6 @@ export function SignedOutLanding({
       });
       if (err) {
         setFormNotice({ tone: 'error', text: err });
-      } else {
-        setFormNotice(null);
       }
     } finally {
       setSubmitting(false);
@@ -319,21 +320,31 @@ export function SignedOutLanding({
               <form onSubmit={handleRegisterSubmit} className="space-y-3">
                 <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
                   <label className="block">
-                    <span className="mb-1 block text-xs font-semibold text-[#3F2A24]">
-                      {pick('Student ID', 'អត្តលេខសិស្ស', '学号')}
+                    <span className="mb-1 flex items-center justify-between text-xs font-semibold text-[#3F2A24]">
+                      <span>{pick('User ID (Auto)', 'អត្តលេខ (ស្វ័យប្រវត្តិ)', '用户ID（自动生成）')}</span>
                     </span>
-                    <input
-                      required
-                      type="text"
-                      value={regStudentId}
-                      onChange={(e) => setRegStudentId(e.target.value)}
-                      placeholder={pick('e.g. S1001', 'ឧ. S1001', '例如 S1001')}
-                      className="w-full rounded-lg border border-[#DDD0BC] bg-white px-3 py-2 text-sm text-[#2B1512] placeholder:text-[#A39287] focus:border-[#721821] focus:outline-none focus:ring-2 focus:ring-[#721821]/15"
-                    />
+                    <div className="flex items-center gap-1.5">
+                      <input
+                        readOnly
+                        type="text"
+                        value={regStudentId}
+                        aria-label={pick('Auto-generated User ID', 'អត្តលេខស្វ័យប្រវត្តិ', '自动生成的用户ID')}
+                        className="w-full rounded-lg border border-[#DDD0BC] bg-[#FAF5EC] px-3 py-2 text-sm font-mono font-semibold text-[#59131A] focus:outline-none cursor-default"
+                      />
+                      <button
+                        type="button"
+                        onClick={() => setRegStudentId(generateAutoUserId())}
+                        className="shrink-0 rounded-lg border border-[#DDD0BC] bg-white p-2 text-[#7A6258] hover:bg-[#FAF5EC] hover:text-[#721821]"
+                        title={pick('Generate new ID', 'បង្កើតអត្តលេខថ្មី', '重新生成ID')}
+                        aria-label={pick('Generate new ID', 'បង្កើតអត្តលេខថ្មី', '重新生成ID')}
+                      >
+                        <RefreshCw className="h-4 w-4" />
+                      </button>
+                    </div>
                   </label>
                   <label className="block">
                     <span className="mb-1 block text-xs font-semibold text-[#3F2A24]">
-                      {pick('Class', 'ថ្នាក់រៀន', '班级')}
+                      {pick('Class (Optional)', 'ថ្នាក់រៀន (ស្រេចចិត្ត)', '班级（选填）')}
                     </span>
                     <input
                       type="text"
@@ -347,7 +358,7 @@ export function SignedOutLanding({
 
                 <label className="block">
                   <span className="mb-1 block text-xs font-semibold text-[#3F2A24]">
-                    {pick('Full Name', 'គោត្តនាម និងនាម (ខ្មែរ)', '姓名')}
+                    {pick('Full Name', 'គោត្តនាម និងនាម', '姓名')}
                   </span>
                   <input
                     required
@@ -378,26 +389,39 @@ export function SignedOutLanding({
                     </span>
                     <input
                       required
-                      minLength={6}
+                      minLength={4}
                       type="password"
                       value={regPassword}
                       onChange={(e) => setRegPassword(e.target.value)}
-                      placeholder={pick('Min. 6 chars', 'យ៉ាងតិច 6 តួ', '至少6位字符')}
+                      placeholder={pick('Min. 4 chars', 'យ៉ាងតិច 4 តួ', '至少4位字符')}
                       className="w-full rounded-lg border border-[#DDD0BC] bg-white px-3 py-2 text-sm text-[#2B1512] placeholder:text-[#A39287] focus:border-[#721821] focus:outline-none focus:ring-2 focus:ring-[#721821]/15"
                     />
                   </label>
                 </div>
 
+                <p className="text-[11px] leading-relaxed text-[#7A6258]">
+                  {pick(
+                    'Your auto User ID will be saved to Google Sheets. Use it (or your phone) to sign in and view Checking Scores, Score Audit, Ranking Report, and Score Transcript.',
+                    'អត្តលេខស្វ័យប្រវត្តិនេះនឹងត្រូវរក្សាទុកក្នុង Google Sheets។ អ្នកអាចចូលមើលបានតែ៖ ផ្ទៀងផ្ទាត់ពិន្ទុ, សវនកម្មពិន្ទុ, របាយការណ៍ចំណាត់ថ្នាក់ និងបញ្ជីសម្រង់ពិន្ទុ។',
+                    '自动生成的用户ID将保存至 Google Sheets。登录后仅可查看：成绩核对、成绩审计、排名报告和成绩单。'
+                  )}
+                </p>
+
                 <button
                   type="submit"
-                  className={`flex w-full items-center justify-center gap-2 rounded-lg py-2.5 text-sm font-semibold text-white transition-colors ${
+                  disabled={submitting}
+                  className={`flex w-full items-center justify-center gap-2 rounded-lg py-2.5 text-sm font-semibold text-white transition-colors disabled:opacity-60 ${
                     canSubmitRegister
                       ? 'bg-[#721821] hover:bg-[#5B1118]'
                       : 'bg-[#BA848A] hover:bg-[#A66F76]'
                   }`}
                 >
                   <UserPlus className="h-4 w-4" />
-                  <span>{pick('Submit Student Account', 'ដាក់ស្នើបង្កើតគណនីសិស្ស', '提交学生注册')}</span>
+                  <span>
+                    {submitting
+                      ? pick('Creating Account...', 'កំពុងបង្កើតគណនី...', '正在创建账号...')
+                      : pick('Create Account', 'បង្កើតគណនីថ្មី', '创建账号')}
+                  </span>
                 </button>
               </form>
             )}
@@ -451,16 +475,17 @@ export function SignedOutLanding({
             <p className="text-center text-xs text-[#7B685E]">
               {tab === 'login' ? (
                 <>
-                  {pick('New student without an account?', 'ជាសិស្សថ្មីមិនទាន់មានគណនី?', '新生还没有账号？')}{' '}
+                  {pick('New student or user?', 'ជាសិស្ស ឬអ្នកប្រើប្រាស់ថ្មី?', '新学生或新用户？')}{' '}
                   <button
                     type="button"
                     onClick={() => {
                       setTab('register');
+                      setRegStudentId(generateAutoUserId());
                       setFormNotice(null);
                     }}
                     className="font-bold text-[#721821] underline decoration-[#721821]/40 underline-offset-2 hover:decoration-[#721821]"
                   >
-                    {pick('Create Student Account', 'បង្កើតគណនីសិស្ស', '注册学生账号')}
+                    {pick('Create Account', 'បង្កើតគណនីថ្មី', '创建账号')}
                   </button>
                 </>
               ) : (

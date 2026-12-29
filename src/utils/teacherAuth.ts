@@ -190,7 +190,7 @@ export function syncTeacherAuthIndex(
     }
 
     const entries: TeacherAuthEntry[] = syncedAccounts
-      .filter((a) => a.role !== 'SUPER_ADMIN' && a.role !== 'STUDENT')
+      .filter((a) => a.role !== 'STUDENT')
       .map((a) => {
         const linked = a.teacherId ? teacherById.get(a.teacherId) : undefined;
         const prev = a.teacherId ? existingByTid.get(a.teacherId) : undefined;
@@ -240,7 +240,7 @@ export function syncStudentAuthIndex(
   try {
     const existing = readStoredStudentAuthIndex();
     const existingMap = new Map<string, StudentAuthEntry>();
-    if (existing && !spreadsheetId) {
+    if (existing) {
       for (const e of existing.entries) {
         existingMap.set(e.studentId.toUpperCase(), e);
       }
@@ -289,13 +289,14 @@ export function syncStudentAuthIndex(
     // even if their Student row has not been added yet
     for (const [sid, acc] of accountBySid.entries()) {
       if (seen.has(sid)) continue;
+      const prev = existingMap.get(sid);
       entries.push({
         uid: acc.uid,
         studentId: acc.username || sid,
         khmerName: acc.displayName || sid,
         englishName: '',
         classCode: acc.assignedClasses[0] || '',
-        phone: '',
+        phone: prev?.phone || '',
         passwordHash: acc.passwordHash || DEFAULT_TEACHER_PASSWORD_HASH,
         mustChangePassword: acc.passwordHash ? Boolean(acc.mustChangePassword) : true,
         status: acc.status === 'DISABLED' ? 'INACTIVE' : 'ACTIVE',
@@ -417,7 +418,62 @@ export function buildStudentAccountRecord(params: {
   };
 }
 
-/** Self-register / set password for a student account (returns UserAccountRecord to save directly to Google Sheets Accounts tab) */
+/** Generate a unique readable auto User ID (e.g., U264819) avoiding collisions with cached accounts */
+export function generateAutoUserId(): string {
+  const existing = new Set<string>();
+  const stIndex = readStoredStudentAuthIndex();
+  if (stIndex) {
+    for (const e of stIndex.entries) {
+      existing.add(e.studentId.trim().toUpperCase());
+    }
+  }
+  const tIndex = readStoredAuthIndex();
+  if (tIndex) {
+    for (const e of tIndex.entries) {
+      if (e.teacherId) existing.add(e.teacherId.trim().toUpperCase());
+      if (e.username) existing.add(e.username.trim().toUpperCase());
+    }
+  }
+  const yy = String(new Date().getFullYear()).slice(-2);
+  for (let i = 0; i < 40; i++) {
+    const rand = Math.floor(1000 + Math.random() * 9000);
+    const candidate = `U${yy}${rand}`;
+    if (!existing.has(candidate)) return candidate;
+  }
+  return `U${Date.now().toString().slice(-6)}`;
+}
+
+/** Build the read-only viewer workspace database for self-registered students and other users */
+export function buildStudentViewerDatabase(
+  session: StudentLocalSession,
+  snapshot: SchoolDatabase | null
+): SchoolDatabase {
+  if (snapshot) {
+    return {
+      ...snapshot,
+      subjects: snapshot.subjects.length > 0 ? snapshot.subjects : DEFAULT_SUBJECTS,
+      curriculum:
+        snapshot.curriculum.length > 0 ? snapshot.curriculum : buildDefaultCurriculumProfiles(),
+    };
+  }
+  return {
+    spreadsheetId: '',
+    spreadsheetTitle: session.spreadsheetTitle || 'SATKHS_School_Database',
+    lastSyncedAt: '',
+    classes: buildOfficialClassShell(),
+    students: [],
+    subjects: DEFAULT_SUBJECTS,
+    curriculum: buildDefaultCurriculumProfiles(),
+    teachers: [],
+    accounts: [],
+    scores: [],
+    timetable: [],
+    attendance: [],
+    config: DEFAULT_CONFIG,
+  };
+}
+
+/** Self-register / set password for a student or viewer account (returns UserAccountRecord to save directly to Google Sheets Accounts tab) */
 export function registerStudentPortalAccount(params: {
   studentId: string;
   fullName: string;

@@ -70,11 +70,10 @@ import {
 import { hashPassword } from './utils/passwordHash';
 import { loadOfflineSnapshot, saveOfflineSnapshot } from './utils/offlineSnapshot';
 import {
-  buildStudentAccountRecord,
+  buildStudentViewerDatabase,
   buildTeacherPortalDatabase,
   registerStudentPortalAccount,
   syncTeacherAuthIndex,
-  updateCachedStudentPassword,
   updateCachedTeacherPassword,
   verifyPortalLogin,
   type StudentLocalSession,
@@ -162,6 +161,13 @@ type MenuKey =
   | 'settings_years'
   | 'settings_promotion'
   | 'database_manager';
+
+const VIEWER_MENU_KEYS: MenuKey[] = [
+  'checking_scores',
+  'score_audit',
+  'ranking_report',
+  'score_transcript',
+];
 
 const LAST_SHEET_KEY = 'satkhs_last_spreadsheet_id';
 
@@ -347,14 +353,16 @@ export default function App() {
     if (res.kind === 'error') return res.error;
 
     if (res.kind === 'student') {
+      const viewerDb = buildStudentViewerDatabase(res.session, snapshot);
       setTeacherSession(null);
       setStudentSession(res.session);
       setPendingQrStudentId(null);
-      setDb(snapshot);
+      setDb(viewerDb);
+      setActiveMenu('checking_scores');
       setAuthNotice(null);
       pushToast({
         tone: 'success',
-        text: `Signed in as Student ${res.session.khmerName} (${res.session.studentId})${fromLiveSheet ? ' · Live Google Sheet' : ''}.`,
+        text: `Signed in as ${res.session.khmerName} (${res.session.studentId})${fromLiveSheet ? ' · Live Google Sheet' : ''}.`,
       });
       return null;
     }
@@ -414,15 +422,17 @@ export default function App() {
       await saveOfflineSnapshot(nextSnapshot);
     }
 
+    const viewerDb = buildStudentViewerDatabase(res.session, nextSnapshot);
     setTeacherSession(null);
     setStudentSession(res.session);
-    setDb(nextSnapshot);
+    setDb(viewerDb);
+    setActiveMenu('checking_scores');
     setAuthNotice(null);
     pushToast({
       tone: scriptUrl ? 'success' : 'info',
       text: scriptUrl
-        ? `${res.message} Saved directly to Google Sheets Accounts tab.`
-        : `${res.message} Connect Google Sheet Web App URL to sync to cloud.`,
+        ? `${res.message} User ID: ${res.session.studentId}. Saved to Google Sheets.`
+        : `${res.message} User ID: ${res.session.studentId}.`,
     });
     return null;
   };
@@ -597,7 +607,8 @@ export default function App() {
 
   const authorizedClasses = useMemo(() => {
     if (!db) return [];
-    if (previewRole !== 'TEACHER') return db.classes;
+    const isViewer = Boolean(studentSession && !(accessToken && user));
+    if (isViewer || previewRole !== 'TEACHER') return db.classes;
     return resolveScoreInputScope({
       role: 'TEACHER',
       activeTeacherId: previewTeacherId,
@@ -606,7 +617,7 @@ export default function App() {
       allClasses: db.classes,
       subjects: db.subjects,
     }).allowedClasses;
-  }, [db, previewRole, previewTeacherId]);
+  }, [db, studentSession, accessToken, user, previewRole, previewTeacherId]);
 
   const analytics = useMemo(() => {
     if (!db) return null;
@@ -623,7 +634,13 @@ export default function App() {
 
   const handleExportToGoogleSheet = useCallback(
     async (title: string, sheets: Array<{ name: string; rows: (string | number)[][] }>) => {
-      if (!accessToken) return;
+      if (!accessToken) {
+        pushToast({
+          tone: 'info',
+          text: 'Sign in with Google to export directly to Sheets. Print, CSV, and Excel exports work anytime.',
+        });
+        return;
+      }
       try {
         const res = await exportReportToNewGoogleSheet(accessToken, title, sheets);
         pushToast({
@@ -682,83 +699,20 @@ export default function App() {
   const isGoogleSession = Boolean(accessToken && user);
   const isTeacherPhoneSession = Boolean(teacherSession && !isGoogleSession);
   const isStudentPortalSession = Boolean(studentSession && !isGoogleSession);
-  const activeEmail = user?.email || teacherSession?.email || teacherSession?.username || '';
-  const activeRole: UserRole = isTeacherPhoneSession ? teacherSession!.role : previewRole;
+  const activeEmail =
+    user?.email ||
+    teacherSession?.email ||
+    teacherSession?.username ||
+    studentSession?.studentId ||
+    '';
+  const activeRole: UserRole = isStudentPortalSession
+    ? 'STUDENT'
+    : isTeacherPhoneSession
+      ? teacherSession!.role
+      : previewRole;
   const activeTeacherId = isTeacherPhoneSession ? teacherSession!.teacherId : previewTeacherId;
 
-  if (isStudentPortalSession && studentSession) {
-    return (
-      <>
-        <StudentPortalView
-          session={studentSession}
-          db={db}
-          onPasswordChanged={() => {
-            setStudentSession((prev) => (prev ? { ...prev, mustChangePassword: false } : prev));
-          }}
-          onChangeStudentPassword={async (newPassword: string) => {
-            const newHash = hashPassword(newPassword);
-            const scriptUrl = db?.config.appsScriptUrl || getStoredAppsScriptUrl();
-            if (!scriptUrl) {
-              throw new Error(
-                'No Google Sheet Web App URL configured. Please ask the school admin to connect Google Sheets sync.'
-              );
-            }
-            try {
-              await updatePasswordViaAppsScript(scriptUrl, studentSession.uid, newHash);
-            } catch (err: unknown) {
-              const msg = err instanceof Error ? err.message : '';
-              if (msg.toLowerCase().includes('not found')) {
-                const newAccount = buildStudentAccountRecord({
-                  studentId: studentSession.studentId,
-                  fullName: studentSession.khmerName || studentSession.englishName,
-                  classCode: studentSession.classCode,
-                  passwordHash: newHash,
-                  mustChangePassword: false,
-                  status: 'ACTIVE',
-                });
-                await registerStudentViaAppsScript(scriptUrl, newAccount);
-              } else {
-                throw err;
-              }
-            }
-            updateCachedStudentPassword(studentSession.studentId, newHash);
-            setDb((prev) => {
-              if (!prev) return prev;
-              const exists = prev.accounts.some(
-                (a) => a.uid.toUpperCase() === studentSession.uid.toUpperCase()
-              );
-              const nextAccounts = exists
-                ? prev.accounts.map((a) =>
-                    a.uid.toUpperCase() === studentSession.uid.toUpperCase()
-                      ? { ...a, passwordHash: newHash, mustChangePassword: false }
-                      : a
-                  )
-                : [
-                    ...prev.accounts,
-                    buildStudentAccountRecord({
-                      studentId: studentSession.studentId,
-                      fullName: studentSession.khmerName || studentSession.englishName,
-                      classCode: studentSession.classCode,
-                      passwordHash: newHash,
-                      mustChangePassword: false,
-                      status: 'ACTIVE',
-                    }),
-                  ];
-              const next = { ...prev, accounts: nextAccounts, lastSyncedAt: new Date().toISOString() };
-              syncTeacherAuthIndex(next);
-              void saveOfflineSnapshot(next);
-              return next;
-            });
-            pushToast({ tone: 'success', text: 'Student password saved to Google Sheets.' });
-          }}
-          onSignOut={handleSignOut}
-        />
-        <ToastStack toasts={toasts} onDismiss={(id) => setToasts((p) => p.filter((t) => t.id !== id))} />
-      </>
-    );
-  }
-
-  if (!isGoogleSession && !teacherSession) {
+  if (!isGoogleSession && !teacherSession && !studentSession) {
     return (
       <>
         <SignedOutLanding
@@ -801,7 +755,17 @@ export default function App() {
     );
   }
 
+  const effectiveMenu: MenuKey =
+    isStudentPortalSession && !VIEWER_MENU_KEYS.includes(activeMenu)
+      ? 'checking_scores'
+      : activeMenu;
+
   const go = (key: MenuKey) => {
+    if (isStudentPortalSession && !VIEWER_MENU_KEYS.includes(key)) {
+      setActiveMenu('checking_scores');
+      setMobileMenuOpen(false);
+      return;
+    }
     if (key === 'student_cards' && activeRole !== 'SUPER_ADMIN') {
       setActiveMenu('home');
       setMobileMenuOpen(false);
@@ -871,8 +835,53 @@ export default function App() {
         </div>
       </div>
 
-      {/* Super Admin Complete Menu Tree */}
+      {/* Navigation Menu Tree */}
       <nav className="flex-1 overflow-y-auto px-3 py-3 space-y-1">
+        {isStudentPortalSession ? (
+          <>
+            <button
+              type="button"
+              onClick={() => go('checking_scores')}
+              className={navBtnClass(effectiveMenu === 'checking_scores')}
+            >
+              <span className="flex items-center gap-3 min-w-0">
+                <ListChecks className="h-4 w-4 shrink-0 text-[#E0B073]" />
+                <span className="truncate">{t.menu.checking_scores}</span>
+              </span>
+            </button>
+            <button
+              type="button"
+              onClick={() => go('score_audit')}
+              className={navBtnClass(effectiveMenu === 'score_audit')}
+            >
+              <span className="flex items-center gap-3 min-w-0">
+                <ClipboardList className="h-4 w-4 shrink-0 text-[#E0B073]" />
+                <span className="truncate">{t.menu.score_audit}</span>
+              </span>
+            </button>
+            <button
+              type="button"
+              onClick={() => go('ranking_report')}
+              className={navBtnClass(effectiveMenu === 'ranking_report')}
+            >
+              <span className="flex items-center gap-3 min-w-0">
+                <Award className="h-4 w-4 shrink-0 text-[#E0B073]" />
+                <span className="truncate">{t.menu.ranking_report}</span>
+              </span>
+            </button>
+            <button
+              type="button"
+              onClick={() => go('score_transcript')}
+              className={navBtnClass(effectiveMenu === 'score_transcript')}
+            >
+              <span className="flex items-center gap-3 min-w-0">
+                <FileText className="h-4 w-4 shrink-0 text-[#E0B073]" />
+                <span className="truncate">{t.menu.score_transcript}</span>
+              </span>
+            </button>
+          </>
+        ) : (
+        <>
         {/* 1. Home */}
         <button type="button" onClick={() => go('home')} className={navBtnClass(activeMenu === 'home')}>
           <span className="flex items-center gap-3 min-w-0">
@@ -1141,6 +1150,8 @@ export default function App() {
             )}
           </div>
         )}
+        </>
+        )}
       </nav>
 
       {/* Bottom Connected Google Sheet Footer */}
@@ -1170,9 +1181,11 @@ export default function App() {
         )}
         <div className="flex items-center justify-between gap-2 text-[#D9B8AA]">
           <span className="truncate text-[11px]">
-            {isTeacherPhoneSession
-              ? `${teacherSession!.displayName} (${teacherSession!.username})`
-              : activeEmail}
+            {isStudentPortalSession
+              ? `${studentSession!.khmerName || studentSession!.studentId} (${studentSession!.studentId})`
+              : isTeacherPhoneSession
+                ? `${teacherSession!.displayName} (${teacherSession!.username})`
+                : activeEmail}
           </span>
           <button
             type="button"
@@ -1233,14 +1246,50 @@ export default function App() {
               </span>
               <span className="hidden sm:inline" aria-hidden="true">/</span>
               <span className="font-semibold text-[#721821] truncate whitespace-nowrap">
-                {t.menu[activeMenu]}
+                {t.menu[effectiveMenu]}
               </span>
             </div>
           </div>
 
           <div className="flex items-center gap-2 shrink-0">
             <LanguageSwitcher variant="light" />
-            {isTeacherPhoneSession ? (
+            {isStudentPortalSession ? (
+              <>
+                <span className="hidden md:inline text-xs font-medium text-[#721821]">
+                  {studentSession!.khmerName || studentSession!.studentId} ·{' '}
+                  <span className="font-mono">{studentSession!.studentId}</span>
+                </span>
+                <button
+                  type="button"
+                  disabled={loadingDb}
+                  onClick={async () => {
+                    setLoadingDb(true);
+                    try {
+                      const { snapshot } = await loadLiveOrCachedDatabase();
+                      if (snapshot) {
+                        setDb(buildStudentViewerDatabase(studentSession!, snapshot));
+                        pushToast({ tone: 'success', text: 'Synced latest data from live Google Sheet.' });
+                      }
+                    } finally {
+                      setLoadingDb(false);
+                    }
+                  }}
+                  className="inline-flex items-center gap-1.5 rounded-lg border border-[#D4A56A] bg-[#FAF3E8] px-3 py-1.5 text-xs font-semibold text-[#59131A] hover:bg-[#F3E5CF] whitespace-nowrap shrink-0 disabled:opacity-60"
+                >
+                  <RefreshCw className={`h-3.5 w-3.5 ${loadingDb ? 'animate-spin' : ''}`} />
+                  <span className="hidden sm:inline">{loadingDb ? t.actions.syncing : t.actions.syncSheet}</span>
+                </button>
+                <button
+                  type="button"
+                  onClick={handleSignOut}
+                  className="inline-flex items-center gap-1.5 rounded-lg border border-slate-200 bg-white px-2.5 py-1.5 text-xs font-medium text-slate-700 hover:bg-slate-50 whitespace-nowrap shrink-0"
+                  title={t.actions.signOut}
+                >
+                  <LogOut className="h-3.5 w-3.5" />
+                  <span className="hidden sm:inline">{t.actions.signOut}</span>
+                </button>
+              </>
+            ) : isTeacherPhoneSession ? (
               <>
                 <span className="hidden md:inline text-xs font-medium text-[#721821]">
                   {teacherSession!.displayName} · {getRoleLabel(teacherSession!.role, lang)}
@@ -1371,6 +1420,8 @@ export default function App() {
               </div>
             </div>
           )}
+          {!isStudentPortalSession && (
+          <>
           {activeMenu === 'home' && (
             <DashboardHomeView
               db={db}
@@ -1501,8 +1552,10 @@ export default function App() {
               }}
             />
           )}
+          </>
+          )}
 
-          {activeMenu === 'checking_scores' && analytics && (
+          {effectiveMenu === 'checking_scores' && analytics && (
             <CheckingScoresView
               db={db}
               authorizedClasses={authorizedClasses}
@@ -1513,9 +1566,9 @@ export default function App() {
             />
           )}
 
-          {activeMenu === 'score_audit' && <ScoreAuditView db={db} />}
+          {effectiveMenu === 'score_audit' && <ScoreAuditView db={db} />}
 
-          {activeMenu === 'ranking_report' && analytics && (
+          {effectiveMenu === 'ranking_report' && analytics && (
             <RankingReportView
               authorizedClasses={authorizedClasses}
               filters={filters}
@@ -1525,7 +1578,7 @@ export default function App() {
             />
           )}
 
-          {activeMenu === 'summary_af' && analytics && (
+          {!isStudentPortalSession && activeMenu === 'summary_af' && analytics && (
             <SummaryAFView
               authorizedClasses={authorizedClasses}
               filters={filters}
@@ -1535,10 +1588,16 @@ export default function App() {
             />
           )}
 
-          {activeMenu === 'score_transcript' && (
-            <ScoreTranscriptView db={db} authorizedClasses={authorizedClasses} />
+          {effectiveMenu === 'score_transcript' && (
+            <ScoreTranscriptView
+              db={db}
+              authorizedClasses={authorizedClasses}
+              onExportToGoogleSheet={handleExportToGoogleSheet}
+            />
           )}
 
+          {!isStudentPortalSession && (
+          <>
           {activeMenu === 'exam_attendance' && (
             <ExamAttendanceView db={db} authorizedClasses={authorizedClasses} />
           )}
@@ -1919,6 +1978,8 @@ export default function App() {
               }}
             />
           )}
+          </>
+          )}
         </main>
       </div>
 
@@ -2128,7 +2189,7 @@ export default function App() {
         </div>
       )}
 
-      {activeMenu !== 'ai_assistant' && (
+      {!isStudentPortalSession && activeMenu !== 'ai_assistant' && (
         <div className="fixed bottom-5 right-5 z-40 no-print">
           {chatDrawerOpen ? (
             <div className="w-[360px] sm:w-[410px] max-w-[calc(100vw-2rem)]">
