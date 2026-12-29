@@ -1,12 +1,33 @@
 import type {
+  ClassLevelType,
   CurriculumProfile,
   DayOfWeek,
   MentionGrade,
   PeriodCode,
+  SchoolClass,
   SchoolConfig,
   SubjectDef,
   TrackType,
 } from '../types/school';
+
+export const CLASS_LEVEL_TYPES: Array<'CL1' | 'CL2' | 'CL3'> = ['CL1', 'CL2', 'CL3'];
+
+export function normalizeClassType(raw: string | undefined | null): ClassLevelType {
+  const clean = String(raw ?? '').trim().toUpperCase();
+  if (clean === 'CL1' || clean === 'CL2' || clean === 'CL3') return clean;
+  const match = clean.match(/\(?(CL[123])\)?/);
+  if (match) return match[1] as ClassLevelType;
+  return '';
+}
+
+export function resolveClassType(
+  cls: Pick<SchoolClass, 'grade' | 'classCode' | 'section' | 'classType'>
+): ClassLevelType {
+  if (cls.grade < 10) return '';
+  const explicit = normalizeClassType(cls.classType);
+  if (explicit) return explicit;
+  return normalizeClassType(cls.classCode) || normalizeClassType(cls.section);
+}
 
 import type { AppLang } from '../i18n/translations';
 
@@ -131,20 +152,22 @@ export function getTermLabel(term: ExamTermDef | undefined, lang: AppLang): stri
 }
 
 export const DEFAULT_SUBJECTS: SubjectDef[] = [
-  { code: 'khmer', khmerName: 'ភាសាខ្មែរ', englishName: 'Khmer', maxScore: 75, requiresLab: false, group: 'core', isActive: true },
-  { code: 'math', khmerName: 'គណិតវិទ្យា', englishName: 'Mathematics', maxScore: 100, requiresLab: false, group: 'core', isActive: true },
-  { code: 'physics', khmerName: 'រូបវិទ្យា', englishName: 'Physics', maxScore: 75, requiresLab: false, group: 'science', isActive: true },
-  { code: 'chemistry', khmerName: 'គីមីវិទ្យា', englishName: 'Chemistry', maxScore: 75, requiresLab: false, group: 'science', isActive: true },
-  { code: 'biology', khmerName: 'ជីវវិទ្យា', englishName: 'Biology', maxScore: 75, requiresLab: false, group: 'science', isActive: true },
-  { code: 'earth', khmerName: 'ផែនដីវិទ្យា', englishName: 'Earth Science', maxScore: 50, requiresLab: false, group: 'science', isActive: true },
+  { code: 'khmer', khmerName: 'ភាសាខ្មែរ', englishName: 'Khmer', maxScore: 100, requiresLab: false, group: 'core', isActive: true },
+  { code: 'math', khmerName: 'គណិតវិទ្យា', englishName: 'Math', maxScore: 100, requiresLab: false, group: 'core', isActive: true },
+  { code: 'physics', khmerName: 'រូបវិទ្យា', englishName: 'Physics', maxScore: 50, requiresLab: false, group: 'science', isActive: true },
+  { code: 'chemistry', khmerName: 'គីមីវិទ្យា', englishName: 'Chemistry', maxScore: 50, requiresLab: false, group: 'science', isActive: true },
+  { code: 'biology', khmerName: 'ជីវវិទ្យា', englishName: 'Biology', maxScore: 50, requiresLab: false, group: 'science', isActive: true },
   { code: 'history', khmerName: 'ប្រវត្តិវិទ្យា', englishName: 'History', maxScore: 50, requiresLab: false, group: 'social', isActive: true },
+  { code: 'morals', khmerName: 'សីលធម៌-ពលរដ្ឋវិជ្ជា', englishName: 'Morality-Civics', maxScore: 50, requiresLab: false, group: 'social', isActive: true },
+  { code: 'earth', khmerName: 'ផែនដីវិទ្យា', englishName: 'Earth Science', maxScore: 50, requiresLab: false, group: 'science', isActive: true },
   { code: 'geography', khmerName: 'ភូមិវិទ្យា', englishName: 'Geography', maxScore: 50, requiresLab: false, group: 'social', isActive: true },
-  { code: 'morals', khmerName: 'សីលធម៌-ពលរដ្ឋ', englishName: 'Morals & Civics', maxScore: 50, requiresLab: false, group: 'social', isActive: true },
-  { code: 'economics', khmerName: 'សេដ្ឋកិច្ចវិទ្យា', englishName: 'Economics', maxScore: 50, requiresLab: false, group: 'social', isActive: true },
+  { code: 'home_ec', khmerName: 'គេហវិទ្យា', englishName: 'Home Economics', maxScore: 50, requiresLab: false, group: 'elective', isActive: true },
+  { code: 'pe', khmerName: 'កីឡា', englishName: 'Sports', maxScore: 50, requiresLab: false, group: 'elective', isActive: true },
+  { code: 'art', khmerName: 'សិល្បៈ', englishName: 'Art', maxScore: 50, requiresLab: false, group: 'elective', isActive: true },
+  { code: 'ict', khmerName: 'ព័ត៌មានវិទ្យា', englishName: 'IT', maxScore: 50, requiresLab: true, group: 'elective', isActive: true },
+  { code: 'economics', khmerName: 'សេដ្ឋកិច្ច', englishName: 'Economy', maxScore: 50, requiresLab: false, group: 'social', isActive: true },
+  { code: 'agriculture', khmerName: 'កសិកម្ម', englishName: 'Agriculture', maxScore: 50, requiresLab: false, group: 'elective', isActive: true },
   { code: 'english', khmerName: 'ភាសាអង់គ្លេស', englishName: 'English', maxScore: 50, requiresLab: false, group: 'language', isActive: true },
-  { code: 'ict', khmerName: 'ព័ត៌មានវិទ្យា', englishName: 'ICT / Computer', maxScore: 50, requiresLab: true, group: 'elective', isActive: true },
-  { code: 'pe', khmerName: 'អប់រំកាយ', englishName: 'Physical Ed', maxScore: 50, requiresLab: false, group: 'elective', isActive: true },
-  { code: 'agriculture', khmerName: 'កសិកម្ម/សិល្បៈ', englishName: 'Agriculture / Art', maxScore: 50, requiresLab: false, group: 'elective', isActive: true },
 ];
 
 export const KHMER_SUBJECT_SHORT_NAMES: Record<string, string> = {
@@ -162,6 +185,8 @@ export const KHMER_SUBJECT_SHORT_NAMES: Record<string, string> = {
   ict: 'ព័ត៌.',
   pe: 'កីឡា',
   agriculture: 'កសិ',
+  home_ec: 'គេហ',
+  art: 'សិល្បៈ',
 };
 
 export const ENGLISH_SUBJECT_SHORT_NAMES: Record<string, string> = {
@@ -176,9 +201,11 @@ export const ENGLISH_SUBJECT_SHORT_NAMES: Record<string, string> = {
   morals: 'Civic',
   economics: 'Econ',
   english: 'Eng',
-  ict: 'ICT',
-  pe: 'PE',
+  ict: 'IT',
+  pe: 'Sport',
   agriculture: 'Agri',
+  home_ec: 'Home',
+  art: 'Art',
 };
 
 export const CHINESE_SUBJECT_NAMES: Record<string, string> = {
@@ -195,7 +222,9 @@ export const CHINESE_SUBJECT_NAMES: Record<string, string> = {
   english: '英语',
   ict: '信息技术',
   pe: '体育',
-  agriculture: '农业/艺术',
+  agriculture: '农业',
+  home_ec: '家政',
+  art: '艺术',
 };
 
 export const CHINESE_SUBJECT_SHORT_NAMES: Record<string, string> = {
@@ -212,7 +241,9 @@ export const CHINESE_SUBJECT_SHORT_NAMES: Record<string, string> = {
   english: '英语',
   ict: '信息',
   pe: '体育',
-  agriculture: '农艺',
+  agriculture: '农业',
+  home_ec: '家政',
+  art: '艺术',
 };
 
 export function getKhmerShortSubjectName(subject: Pick<SubjectDef, 'code' | 'khmerName'>): string {
@@ -344,7 +375,7 @@ export function getSubjectMention(score: number, maxScore: number): MentionGrade
   return getMoeysMentionFrom50(scaled50);
 }
 
-/** Generate default MoEYS stream-specific Curriculum Profiles (Grades 7-12) */
+/** Generate official school Curriculum Profiles (Grades 7-12) matching MoEYS / school max score tables */
 export function buildDefaultCurriculumProfiles(): CurriculumProfile[] {
   const rows: CurriculumProfile[] = [];
   const pushProfile = (
@@ -357,6 +388,7 @@ export function buildDefaultCurriculumProfiles(): CurriculumProfile[] {
       rows.push({
         grade,
         track,
+        classType: '',
         subjectCode: sub.code,
         weeklyHours: cfg.h,
         maxScore: cfg.max,
@@ -365,45 +397,69 @@ export function buildDefaultCurriculumProfiles(): CurriculumProfile[] {
     }
   };
 
-  // Grades 7-9 General (AM 5 periods/day = 30h/wk max, balanced to 28h)
-  for (const g of [7, 8, 9]) {
+  // Grades 7-8 General — 14 subjects, Total Max 800, Coefficient 16
+  for (const g of [7, 8]) {
     pushProfile(g, 'general', {
       khmer: { h: 6, max: 100 },
       math: { h: 6, max: 100 },
       physics: { h: 2, max: 50 },
       chemistry: { h: 2, max: 50 },
       biology: { h: 2, max: 50 },
-      earth: { h: 1, max: 50 },
       history: { h: 2, max: 50 },
-      geography: { h: 2, max: 50 },
       morals: { h: 2, max: 50 },
-      economics: { h: 0, max: 50, enabled: false },
-      english: { h: 2, max: 50 },
-      ict: { h: 0, max: 50, enabled: false }, // Restricted to G10-12 by default to avoid Lab bottleneck
+      earth: { h: 1, max: 50 },
+      geography: { h: 2, max: 50 },
+      home_ec: { h: 1, max: 50 },
       pe: { h: 1, max: 50 },
-      agriculture: { h: 0, max: 50, enabled: false },
+      art: { h: 1, max: 50 },
+      agriculture: { h: 1, max: 50 },
+      english: { h: 2, max: 50 },
+      ict: { h: 0, max: 50, enabled: false },
+      economics: { h: 0, max: 50, enabled: false },
     });
   }
 
-  // Grade 10 General (30h/wk)
-  pushProfile(10, 'general', {
-    khmer: { h: 5, max: 100 },
-    math: { h: 5, max: 100 },
-    physics: { h: 2, max: 50 },
-    chemistry: { h: 2, max: 50 },
-    biology: { h: 2, max: 50 },
-    earth: { h: 1, max: 50 },
-    history: { h: 2, max: 50 },
-    geography: { h: 2, max: 50 },
-    morals: { h: 2, max: 50 },
-    economics: { h: 1, max: 50 },
-    english: { h: 3, max: 50 },
-    ict: { h: 2, max: 50 },
+  // Grade 9 General — 14 subjects, Total Max 670, Coefficient 13.4
+  pushProfile(9, 'general', {
+    khmer: { h: 6, max: 100 },
+    math: { h: 6, max: 100 },
+    physics: { h: 2, max: 35 },
+    chemistry: { h: 2, max: 25 },
+    biology: { h: 2, max: 35 },
+    history: { h: 2, max: 33 },
+    morals: { h: 2, max: 35 },
+    earth: { h: 1, max: 25 },
+    geography: { h: 2, max: 32 },
+    home_ec: { h: 1, max: 50 },
     pe: { h: 1, max: 50 },
-    agriculture: { h: 0, max: 50, enabled: false },
+    art: { h: 1, max: 50 },
+    agriculture: { h: 1, max: 50 },
+    english: { h: 2, max: 50 },
+    ict: { h: 0, max: 50, enabled: false },
+    economics: { h: 0, max: 50, enabled: false },
   });
 
-  // Grades 11-12 Science (heavy Math/Physics/Chemistry/Biology, max 125 for Math)
+  // Grade 10 General — 14 subjects, Total Max 850, Coefficient 17
+  pushProfile(10, 'general', {
+    khmer: { h: 5, max: 150 },
+    math: { h: 5, max: 150 },
+    physics: { h: 2, max: 50 },
+    chemistry: { h: 2, max: 37 },
+    biology: { h: 2, max: 38 },
+    history: { h: 2, max: 37 },
+    ict: { h: 2, max: 50 },
+    morals: { h: 2, max: 38 },
+    earth: { h: 1, max: 25 },
+    geography: { h: 2, max: 38 },
+    home_ec: { h: 1, max: 37 },
+    pe: { h: 1, max: 50 },
+    agriculture: { h: 1, max: 50 },
+    english: { h: 3, max: 100 },
+    art: { h: 0, max: 50, enabled: false },
+    economics: { h: 0, max: 50, enabled: false },
+  });
+
+  // Grades 11-12 Science (incl. 12A) — 14 subjects, Total Max 875, Coefficient 17.5
   for (const g of [11, 12]) {
     pushProfile(g, 'science', {
       khmer: { h: 4, max: 75 },
@@ -411,35 +467,78 @@ export function buildDefaultCurriculumProfiles(): CurriculumProfile[] {
       physics: { h: 4, max: 75 },
       chemistry: { h: 4, max: 75 },
       biology: { h: 3, max: 75 },
-      earth: { h: 1, max: 50 },
       history: { h: 2, max: 50 },
-      geography: { h: 1, max: 50 },
-      morals: { h: 1, max: 50 },
-      economics: { h: 0, max: 50, enabled: false },
-      english: { h: 2, max: 50 },
       ict: { h: 2, max: 50 },
+      morals: { h: 1, max: 50 },
+      earth: { h: 1, max: 50 },
+      geography: { h: 1, max: 50 },
       pe: { h: 1, max: 50 },
-      agriculture: { h: 0, max: 50, enabled: false },
+      economics: { h: 1, max: 50 },
+      agriculture: { h: 1, max: 50 },
+      english: { h: 2, max: 50 },
+      home_ec: { h: 0, max: 50, enabled: false },
+      art: { h: 0, max: 50, enabled: false },
     });
 
-    // Grades 11-12 Social (heavy Khmer/History/Geography/Morals, max 125 for Khmer)
+    // Grades 11-12 Social Science (incl. 12B–12F(CL2)) — 14 subjects, Total Max 875, Coefficient 17.5
     pushProfile(g, 'social', {
       khmer: { h: 6, max: 125 },
       math: { h: 4, max: 75 },
       physics: { h: 1, max: 50 },
       chemistry: { h: 1, max: 50 },
       biology: { h: 1, max: 50 },
-      earth: { h: 2, max: 50 },
       history: { h: 4, max: 75 },
-      geography: { h: 4, max: 75 },
-      morals: { h: 3, max: 75 },
-      economics: { h: 2, max: 50 },
-      english: { h: 2, max: 50 },
       ict: { h: 2, max: 50 },
+      morals: { h: 3, max: 75 },
+      earth: { h: 2, max: 50 },
+      geography: { h: 4, max: 75 },
       pe: { h: 1, max: 50 },
-      agriculture: { h: 0, max: 50, enabled: false },
+      economics: { h: 2, max: 50 },
+      agriculture: { h: 1, max: 50 },
+      english: { h: 2, max: 50 },
+      home_ec: { h: 0, max: 50, enabled: false },
+      art: { h: 0, max: 50, enabled: false },
     });
   }
 
   return rows;
+}
+
+/** Merge official max-score preset into existing Subjects & CurriculumProfiles without losing custom subjects or CL overrides */
+export function applyOfficialMaxScoresPreset(
+  existingSubjects: SubjectDef[],
+  existingCurriculum: CurriculumProfile[]
+): { subjects: SubjectDef[]; curriculum: CurriculumProfile[] } {
+  const subjectMap = new Map<string, SubjectDef>();
+  for (const s of existingSubjects) {
+    subjectMap.set(s.code, { ...s });
+  }
+  for (const def of DEFAULT_SUBJECTS) {
+    if (!subjectMap.has(def.code)) {
+      subjectMap.set(def.code, { ...def });
+    }
+  }
+
+  const preset = buildDefaultCurriculumProfiles();
+  const currMap = new Map<string, CurriculumProfile>();
+  for (const p of existingCurriculum) {
+    const ct = normalizeClassType(p.classType);
+    currMap.set(`${p.grade}|${p.track}|${ct}|${p.subjectCode}`, { ...p, classType: ct });
+  }
+  for (const p of preset) {
+    currMap.set(`${p.grade}|${p.track}||${p.subjectCode}`, p);
+  }
+
+  const curriculum = Array.from(currMap.values()).sort(
+    (a, b) =>
+      a.grade - b.grade ||
+      a.track.localeCompare(b.track) ||
+      normalizeClassType(a.classType).localeCompare(normalizeClassType(b.classType)) ||
+      a.subjectCode.localeCompare(b.subjectCode)
+  );
+
+  return {
+    subjects: Array.from(subjectMap.values()),
+    curriculum,
+  };
 }

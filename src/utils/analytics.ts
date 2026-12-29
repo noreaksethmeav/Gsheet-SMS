@@ -3,6 +3,8 @@ import {
   MENTION_ORDER,
   getMoeysMentionFrom50,
   getSubjectMention,
+  normalizeClassType,
+  resolveClassType,
 } from '../constants/moeys';
 import type {
   ClassBreakdownRow,
@@ -73,19 +75,38 @@ export function resolveTargetClasses(
   return pool.filter((c) => c.classCode === filters.classSelection);
 }
 
-/** Get enabled subjects & maxScore map for a class based on CurriculumProfiles */
+/** Get enabled subjects & maxScore map for a class based on CurriculumProfiles + CL1/CL2/CL3 overrides */
 export function getClassCurriculum(
   schoolClass: SchoolClass,
   curriculum: CurriculumProfile[],
   subjects: SubjectDef[]
 ): Array<{ subject: SubjectDef; maxScore: number; weeklyHours: number }> {
   const activeSubMap = new Map(subjects.filter((s) => s.isActive).map((s) => [s.code, s]));
-  const profiles = curriculum.filter(
-    (p) => p.grade === schoolClass.grade && p.track === schoolClass.track && p.isEnabled
-  );
+  const classType = resolveClassType(schoolClass);
 
-  if (profiles.length > 0) {
-    return profiles
+  // Merge base profile (classType === '') with any CL1/CL2/CL3-specific overrides
+  const baseRows = curriculum.filter(
+    (p) =>
+      p.grade === schoolClass.grade &&
+      p.track === schoolClass.track &&
+      normalizeClassType(p.classType) === ''
+  );
+  const overrideRows = classType
+    ? curriculum.filter(
+        (p) =>
+          p.grade === schoolClass.grade &&
+          p.track === schoolClass.track &&
+          normalizeClassType(p.classType) === classType
+      )
+    : [];
+
+  if (baseRows.length > 0 || overrideRows.length > 0) {
+    const merged = new Map<string, CurriculumProfile>();
+    for (const p of baseRows) merged.set(p.subjectCode, p);
+    for (const p of overrideRows) merged.set(p.subjectCode, p);
+
+    return Array.from(merged.values())
+      .filter((p) => p.isEnabled)
       .map((p) => {
         const sub = activeSubMap.get(p.subjectCode);
         if (!sub) return null;

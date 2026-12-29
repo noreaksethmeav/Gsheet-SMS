@@ -32,6 +32,7 @@ export interface MenuTranslations {
   change_password: string;
   import_export: string;
   settings_locks: string;
+  settings_curriculum: string;
   settings_years: string;
   settings_promotion: string;
   database_manager: string;
@@ -153,6 +154,7 @@ export const TRANSLATIONS: Record<AppLang, TranslationDict> = {
       change_password: 'Change Password',
       import_export: 'Import / Export CSV',
       settings_locks: 'Lock / Unlock Terms',
+      settings_curriculum: 'Curriculum',
       settings_years: 'Academic Years',
       settings_promotion: 'Annual Promotion',
       database_manager: 'Google Sheet Database',
@@ -270,6 +272,7 @@ export const TRANSLATIONS: Record<AppLang, TranslationDict> = {
       change_password: 'ផ្លាស់ប្តូរពាក្យសម្ងាត់',
       import_export: 'នាំចូល និងនាំចេញ CSV',
       settings_locks: 'ចាក់សោ / បើកខែ និងឆមាស',
+      settings_curriculum: 'កម្មវិធីសិក្សា',
       settings_years: 'គ្រប់គ្រងឆ្នាំសិក្សា',
       settings_promotion: 'ឡើងថ្នាក់ប្រចាំឆ្នាំ',
       database_manager: 'មូលដ្ឋានទិន្នន័យ Sheet',
@@ -387,6 +390,7 @@ export const TRANSLATIONS: Record<AppLang, TranslationDict> = {
       change_password: '修改密码',
       import_export: '导入 / 导出 CSV',
       settings_locks: '锁定 / 开放月份与学期',
+      settings_curriculum: '课程设置',
       settings_years: '学年管理',
       settings_promotion: '年度升班',
       database_manager: 'Google Sheet 数据库',

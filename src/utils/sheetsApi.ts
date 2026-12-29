@@ -3,6 +3,7 @@ import {
   DEFAULT_SUBJECTS,
   SHEET_TABS,
   buildDefaultCurriculumProfiles,
+  normalizeClassType,
 } from '../constants/moeys';
 import type {
   AttendanceRecord,
@@ -151,10 +152,11 @@ const TAB_HEADERS: Record<(typeof SHEET_TABS)[number], string[]> = {
     'maxStudents',
     'academicYear',
     'roomName',
+    'classType',
   ],
   Students: [...STUDENT_SHEET_HEADERS],
   Subjects: ['code', 'khmerName', 'englishName', 'maxScore', 'requiresLab', 'group', 'isActive'],
-  CurriculumProfiles: ['grade', 'track', 'subjectCode', 'weeklyHours', 'maxScore', 'isEnabled'],
+  CurriculumProfiles: ['grade', 'track', 'subjectCode', 'weeklyHours', 'maxScore', 'isEnabled', 'classType'],
   Teachers: [
     'TeacherID',
     'FamilyName',
@@ -244,6 +246,7 @@ export const toRows = {
       String(c.maxStudents),
       c.academicYear,
       c.roomName,
+      normalizeClassType(c.classType),
     ]),
   ],
   Students: (items: Student[]): string[][] => [
@@ -271,6 +274,7 @@ export const toRows = {
       String(p.weeklyHours),
       String(p.maxScore),
       String(p.isEnabled),
+      normalizeClassType(p.classType),
     ]),
   ],
   Teachers: (items: TeacherProfile[]): string[][] => [
@@ -555,6 +559,11 @@ export function parseSchoolDatabaseTabs(
       maxStudents: Number(r[7]) || 45,
       academicYear: (r[8] ?? DEFAULT_CONFIG.activeAcademicYear).trim(),
       roomName: (r[9] ?? '').trim(),
+      classType:
+        normalizeClassType(r[10]) ||
+        ((Number(r[1]) || 7) >= 10
+          ? normalizeClassType(r[0]) || normalizeClassType(r[2])
+          : ''),
     }))
     .filter((c) => isValidClassCode(c.classCode));
 
@@ -640,6 +649,7 @@ export function parseSchoolDatabaseTabs(
     weeklyHours: Number(r[3]) || 0,
     maxScore: Number(r[4]) || 50,
     isEnabled: parseBool(r[5], true),
+    classType: normalizeClassType(r[6]),
   }));
 
   const teacherHeader = (byTab.Teachers?.[0] ?? []).map((h) => h.trim().toLowerCase());

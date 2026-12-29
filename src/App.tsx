@@ -6,6 +6,7 @@ import {
   BarChart2,
   BookMarked,
   BookOpen,
+  BookOpenCheck,
   Calendar,
   CalendarClock,
   ChevronDown,
@@ -107,6 +108,7 @@ import { AutoTimetableView } from './components/AutoTimetableView';
 import { CheckingScoresView } from './components/CheckingScoresView';
 import { ClassesCurriculumAccountsView } from './components/ClassesCurriculumAccountsView';
 import { ConfirmModal } from './components/ConfirmModal';
+import { CurriculumSettingsView } from './components/CurriculumSettingsView';
 import { DashboardHomeView } from './components/DashboardHomeView';
 import { DatabaseManagerView } from './components/DatabaseManagerView';
 import { EvaluationDecisionsView } from './components/EvaluationDecisionsView';
@@ -158,6 +160,7 @@ type MenuKey =
   | 'change_password'
   | 'import_export'
   | 'settings_locks'
+  | 'settings_curriculum'
   | 'settings_years'
   | 'settings_promotion'
   | 'database_manager';
@@ -802,7 +805,13 @@ export default function App() {
     'honor_certificates',
     'evaluation_decisions',
   ].includes(activeMenu);
-  const isSettingsActive = ['settings_locks', 'settings_years', 'settings_promotion', 'database_manager'].includes(activeMenu);
+  const isSettingsActive = [
+    'settings_locks',
+    'settings_curriculum',
+    'settings_years',
+    'settings_promotion',
+    'database_manager',
+  ].includes(activeMenu);
 
   const SidebarContent = (
     <div className="flex h-full flex-col bg-[#59131A] text-[#F8EAE0]">
@@ -1121,6 +1130,14 @@ export default function App() {
                 >
                   <Lock className="h-3.5 w-3.5 shrink-0 text-[#D4A56A]" />
                   <span className="truncate">{t.menu.settings_locks}</span>
+                </button>
+                <button
+                  type="button"
+                  onClick={() => go('settings_curriculum')}
+                  className={subBtnClass(activeMenu === 'settings_curriculum')}
+                >
+                  <BookOpenCheck className="h-3.5 w-3.5 shrink-0 text-[#D4A56A]" />
+                  <span className="truncate">{t.menu.settings_curriculum}</span>
                 </button>
                 <button
                   type="button"
@@ -1833,6 +1850,26 @@ export default function App() {
                 await persistTabs(
                   { Config: nextConfig },
                   (prev) => ({ ...prev, config: nextConfig }),
+                  msg
+                );
+              }}
+            />
+          )}
+
+          {activeMenu === 'settings_curriculum' && (
+            <CurriculumSettingsView
+              db={db}
+              onSaveClasses={async (nextClasses, msg) => {
+                await persistTabs(
+                  { Classes: nextClasses },
+                  (prev) => ({ ...prev, classes: nextClasses }),
+                  msg
+                );
+              }}
+              onSaveCurriculumAndSubjects={async (nextSubjects, nextCurriculum, msg) => {
+                await persistTabs(
+                  { Subjects: nextSubjects, CurriculumProfiles: nextCurriculum },
+                  (prev) => ({ ...prev, subjects: nextSubjects, curriculum: nextCurriculum }),
                   msg
                 );
               }}

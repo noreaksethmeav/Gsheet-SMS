@@ -1,4 +1,5 @@
 export type TrackType = 'general' | 'science' | 'social';
+export type ClassLevelType = '' | 'CL1' | 'CL2' | 'CL3';
 export type ShiftType = 'AM' | 'PM' | 'BOTH';
 export type ClassStatus = 'ACTIVE' | 'SUSPENDED';
 export type GenderType = 'M' | 'F';
@@ -13,6 +14,7 @@ export interface SchoolClass {
   grade: number; // 7..12
   section: string;
   track: TrackType;
+  classType?: ClassLevelType; // Optional CL1/CL2/CL3 for Grades 10-12
   shift: ShiftType;
   status: ClassStatus;
   homeroomTeacherId: string;
@@ -48,6 +50,7 @@ export interface SubjectDef {
 export interface CurriculumProfile {
   grade: number;
   track: TrackType;
+  classType?: ClassLevelType; // '' (default for grade+track) or specific CL1/CL2/CL3 override
   subjectCode: string;
   weeklyHours: number;
   maxScore: number;
