@@ -74,7 +74,7 @@ export function buildScoresMatrixExportRows(params: {
         r.student.khmerName,
         r.student.englishName,
         r.student.gender,
-        r.subjectScore !== null ? Math.round(r.subjectScore) : '',
+        r.subjectScore !== null ? Number(r.subjectScore.toFixed(2)) : '',
         r.subjectMention ?? '',
         r.subjectStatus === 'pass' ? 'Passed' : r.subjectStatus === 'fail' ? 'Failed' : 'No Score',
       ];
@@ -89,9 +89,9 @@ export function buildScoresMatrixExportRows(params: {
       ...subjects.map((s) => {
         if (!r.enabledSubjects.includes(s.code)) return '—';
         const val = r.subjectScores[s.code];
-        return val !== null && val !== undefined ? Math.round(val) : '';
+        return val !== null && val !== undefined ? Number(val.toFixed(2)) : '';
       }),
-      r.total !== null ? Math.round(r.total) : '',
+      r.total !== null ? Number(r.total.toFixed(2)) : '',
       r.average !== null ? Number(r.average.toFixed(2)) : '',
       r.mention ?? '',
       r.status === 'pass' ? 'Passed' : r.status === 'fail' ? 'Failed' : 'No Score',
@@ -163,7 +163,7 @@ export function buildPerClassExportSheets(params: {
           r.student.studentId,
           r.student.khmerName,
           r.student.gender === 'F' ? lbl.f : lbl.m,
-          r.subjectScore !== null ? Math.round(r.subjectScore) : '',
+          r.subjectScore !== null ? Number(r.subjectScore.toFixed(2)) : '',
           r.subjectNormalized50 !== null ? Number(r.subjectNormalized50.toFixed(2)) : '',
           r.subjectMention ?? '',
           r.subjectStatus === 'pass' ? lbl.pass : r.subjectStatus === 'fail' ? lbl.fail : lbl.none,
@@ -177,9 +177,9 @@ export function buildPerClassExportSheets(params: {
         ...g.subjects.map((s) => {
           if (!r.enabledSubjects.includes(s.code)) return '—';
           const val = r.subjectScores[s.code];
-          return val !== null && val !== undefined ? Math.round(val) : '';
+          return val !== null && val !== undefined ? Number(val.toFixed(2)) : '';
         }),
-        r.total !== null ? Math.round(r.total) : '',
+        r.total !== null ? Number(r.total.toFixed(2)) : '',
         r.average !== null ? Number(r.average.toFixed(2)) : '',
         r.mention ?? '',
         r.status === 'pass' ? lbl.pass : r.status === 'fail' ? lbl.fail : lbl.none,
@@ -241,10 +241,10 @@ export function buildRankingExportSheets(params: {
       r.student.gender,
       focusedSubject
         ? r.subjectScore !== null
-          ? Math.round(r.subjectScore)
+          ? Number(r.subjectScore.toFixed(2))
           : ''
         : r.total !== null
-          ? Math.round(r.total)
+          ? Number(r.total.toFixed(2))
           : '',
       focusedSubject
         ? r.subjectNormalized50 !== null
@@ -280,7 +280,7 @@ export function buildRankingExportSheets(params: {
           b.failed,
           Number(b.passRate.toFixed(1)),
           b.avgScore !== null ? Number(b.avgScore.toFixed(2)) : '',
-          b.highestScore !== null ? Math.round(b.highestScore) : '',
+          b.highestScore !== null ? Number(b.highestScore.toFixed(2)) : '',
           b.topStudentName,
         ]),
       ],

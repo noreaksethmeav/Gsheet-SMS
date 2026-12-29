@@ -317,12 +317,13 @@ export const SUBJECT_ALIAS_MAP: Record<string, string> = {
   'អប់រំកាយនិងកីឡា': 'pe',
   'កីឡា': 'pe',
   agriculture: 'agriculture',
-  art: 'agriculture',
   'កសិកម្ម': 'agriculture',
-  'សិល្បៈ': 'agriculture',
-  'គេហវិទ្យា': 'agriculture',
-  'គេហកិច្ច': 'agriculture',
   'កសិកម្ម/សិល្បៈ': 'agriculture',
+  art: 'art',
+  'សិល្បៈ': 'art',
+  home_ec: 'home_ec',
+  'គេហវិទ្យា': 'home_ec',
+  'គេហកិច្ច': 'home_ec',
 };
 
 export const DEFAULT_CONFIG: SchoolConfig = {
@@ -361,11 +362,12 @@ export function getMentionLabel(grade: MentionGrade, lang: AppLang): string {
 
 /** Official MoEYS 50-point scale mention evaluation */
 export function getMoeysMentionFrom50(avg50: number): MentionGrade {
-  if (avg50 >= 45) return 'A';
-  if (avg50 >= 40) return 'B';
-  if (avg50 >= 35) return 'C';
-  if (avg50 >= 30) return 'D';
-  if (avg50 >= 25) return 'E';
+  const v = avg50 + 1e-9;
+  if (v >= 45) return 'A';
+  if (v >= 40) return 'B';
+  if (v >= 35) return 'C';
+  if (v >= 30) return 'D';
+  if (v >= 25) return 'E';
   return 'F';
 }
 

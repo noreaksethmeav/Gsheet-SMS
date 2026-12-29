@@ -151,7 +151,7 @@ function assignCompetitionRanks<T>(
  * Evaluate a single student's score for a specific term & subject,
  * automatically computing Semester 1, Semester 2, and Annual aggregates.
  */
-function lookupTermSubjectScore(
+export function lookupTermSubjectScore(
   studentId: string,
   subjectCode: string,
   termId: string,
@@ -271,8 +271,8 @@ export function computeCohortAnalytics(params: {
     const enabledSubjects = classCurr.map((x) => x.subject.code);
 
     let sumScore = 0;
-    let sumMax = 0;
     let enteredCount = 0;
+    const classTotalMax = classCurr.reduce((sum, entry) => sum + entry.maxScore, 0);
 
     for (const entry of classCurr) {
       const val = lookupTermSubjectScore(
@@ -286,20 +286,20 @@ export function computeCohortAnalytics(params: {
       if (val !== null) {
         subjectMentions[entry.subject.code] = getSubjectMention(val, entry.maxScore);
         sumScore += val;
-        sumMax += entry.maxScore;
         enteredCount++;
       } else {
         subjectMentions[entry.subject.code] = null;
       }
     }
 
-    // Per-class MoEYS divisor normalized onto the 50-point scale (sumMax / 50)
-    const divisor = sumMax > 0 ? sumMax / 50 : 0;
+    // Official MoEYS per-class coefficient normalized onto the 50-point scale (full classTotalMax / 50)
+    // Using the full class curriculum divisor prevents missing subjects from inflating average/rank.
+    const divisor = classTotalMax > 0 ? classTotalMax / 50 : 0;
     const total = enteredCount > 0 ? sumScore : null;
     const average = enteredCount > 0 && divisor > 0 ? sumScore / divisor : null;
     const mention = average !== null ? getMoeysMentionFrom50(average) : null;
     const status: 'pass' | 'fail' | 'no_score' =
-      average === null ? 'no_score' : average >= 25 ? 'pass' : 'fail';
+      average === null ? 'no_score' : average + 1e-9 >= 25 ? 'pass' : 'fail';
 
     // Focused subject calculations
     const fCode = focusedSubject?.code ?? null;
@@ -308,7 +308,7 @@ export function computeCohortAnalytics(params: {
     const fNorm50 = fScore !== null && fMax && fMax > 0 ? (fScore / fMax) * 50 : null;
     const fMention = fCode !== null ? subjectMentions[fCode] ?? null : null;
     const fStatus: 'pass' | 'fail' | 'no_score' =
-      fNorm50 === null ? 'no_score' : fNorm50 >= 25 ? 'pass' : 'fail';
+      fNorm50 === null ? 'no_score' : fNorm50 + 1e-9 >= 25 ? 'pass' : 'fail';
 
     scopedRows.push({
       student,

@@ -8,7 +8,7 @@ import {
   TRACK_LABELS,
 } from '../constants/moeys';
 import type { SchoolClass, SchoolDatabase } from '../types/school';
-import { getClassCurriculum } from '../utils/analytics';
+import { getClassCurriculum, lookupTermSubjectScore } from '../utils/analytics';
 
 const KHMER_RANK_TITLE: Record<number, string> = {
   1: 'លេខ ១ (ជ័យលាភីលេខមួយ)',
@@ -72,40 +72,29 @@ export function HonorCertificatesView({
     const students = db.students.filter(
       (s) => s.classCode === selectedClass.classCode && s.status !== 'TRANSFERRED'
     );
-    const constituents =
-      termMeta.isAggregate && termMeta.constituentTerms ? termMeta.constituentTerms : [termId];
-
-    const buckets = new Map<string, number[]>();
+    const scoreIndex = new Map<string, number>();
     for (const sc of db.scores) {
-      if (sc.academicYear !== db.config.activeAcademicYear) continue;
-      if (termId === 'annual' || constituents.includes(sc.termId)) {
-        const key = `${sc.studentId}|${sc.subjectCode}`;
-        if (!buckets.has(key)) buckets.set(key, []);
-        buckets.get(key)!.push(sc.score);
+      if (sc.academicYear === db.config.activeAcademicYear && sc.classCode === selectedClass.classCode) {
+        scoreIndex.set(`${sc.studentId}|${sc.termId}|${sc.subjectCode}`, sc.score);
       }
     }
 
-    const avgMap = new Map<string, number>();
-    buckets.forEach((vals, key) => {
-      avgMap.set(key, vals.reduce((a, b) => a + b, 0) / vals.length);
-    });
+    const classTotalMax = curriculum.reduce((sum, sub) => sum + sub.maxScore, 0);
 
     const scored = students
       .map((st) => {
         let sum = 0;
-        let maxSum = 0;
         let count = 0;
         for (const sub of curriculum) {
-          const val = avgMap.get(`${st.studentId}|${sub.subject.code}`);
-          if (val !== undefined) {
+          const val = lookupTermSubjectScore(st.studentId, sub.subject.code, termId, scoreIndex);
+          if (val !== null) {
             sum += val;
-            maxSum += sub.maxScore;
             count += 1;
           }
         }
-        if (count === 0 || maxSum === 0) return null;
-        const avg = (sum / maxSum) * 50;
-        return { student: st, total: sum, maxTotal: maxSum, avg, mention: computeMention50(avg), rank: 0 };
+        if (count === 0 || classTotalMax === 0) return null;
+        const avg = (sum / classTotalMax) * 50;
+        return { student: st, total: sum, maxTotal: classTotalMax, avg, mention: computeMention50(avg), rank: 0 };
       })
       .filter((x): x is NonNullable<typeof x> => x !== null)
       .sort((a, b) => b.avg - a.avg);

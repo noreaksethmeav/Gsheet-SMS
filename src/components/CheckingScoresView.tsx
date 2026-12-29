@@ -580,7 +580,7 @@ export function CheckingScoresView({
                                 {analytics.isSubjectFocus && analytics.focusedSubject ? (
                                   <>
                                     <td className="px-3 py-2 text-right font-mono tabular-nums font-semibold text-emerald-900 bg-emerald-50/40">
-                                      {row.subjectScore !== null ? Math.round(row.subjectScore) : '—'}
+                                      {row.subjectScore !== null ? Number(row.subjectScore.toFixed(2)) : '—'}
                                     </td>
                                     <td className="px-3 py-2 text-right font-mono tabular-nums text-slate-700">
                                       {row.subjectNormalized50 !== null
@@ -601,13 +601,13 @@ export function CheckingScoresView({
                                           {!enabled
                                             ? '—'
                                             : val !== null && val !== undefined
-                                              ? Math.round(val)
+                                              ? Number(val.toFixed(2))
                                               : ''}
                                         </td>
                                       );
                                     })}
                                     <td className="px-3 py-2 text-right font-mono tabular-nums font-medium text-slate-900">
-                                      {row.total !== null ? Math.round(row.total) : '—'}
+                                      {row.total !== null ? Number(row.total.toFixed(2)) : '—'}
                                     </td>
                                     <td className="px-3 py-2 text-right font-mono tabular-nums font-semibold text-slate-900">
                                       {row.average !== null ? row.average.toFixed(2) : '—'}
@@ -679,7 +679,7 @@ export function CheckingScoresView({
                             <div className="text-right shrink-0">
                               <p className="font-mono text-xs font-bold tabular-nums text-slate-900">
                                 {analytics.isSubjectFocus
-                                  ? `${r.subjectScore !== null ? Math.round(r.subjectScore) : '—'} / ${r.subjectMax ?? ''}`
+                                  ? `${r.subjectScore !== null ? Number(r.subjectScore.toFixed(2)) : '—'} / ${r.subjectMax ?? ''}`
                                   : `${r.average?.toFixed(2) ?? '—'} / 50`}
                               </p>
                               <p
@@ -734,7 +734,7 @@ export function CheckingScoresView({
                             <div className="text-right shrink-0">
                               <p className="font-mono text-xs font-bold tabular-nums text-slate-900">
                                 {analytics.isSubjectFocus
-                                  ? `${r.subjectScore !== null ? Math.round(r.subjectScore) : '—'} / ${r.subjectMax ?? ''}`
+                                  ? `${r.subjectScore !== null ? Number(r.subjectScore.toFixed(2)) : '—'} / ${r.subjectMax ?? ''}`
                                   : `${r.average?.toFixed(2) ?? '—'} / 50`}
                               </p>
                               <p
@@ -856,7 +856,7 @@ export function CheckingScoresView({
                           {sub ? getLocalizedSubjectName(sub, lang) : code}
                         </td>
                         <td className="px-3 py-2 text-right font-mono tabular-nums">
-                          {sc !== null && sc !== undefined ? Math.round(sc) : '—'}
+                          {sc !== null && sc !== undefined ? Number(sc.toFixed(2)) : '—'}
                         </td>
                         <td className="px-3 py-2 text-right font-mono tabular-nums text-slate-500">
                           {mx}
@@ -882,7 +882,7 @@ export function CheckingScoresView({
                       )}
                     </td>
                     <td className="px-3 py-2.5 text-right font-mono tabular-nums">
-                      {selectedStudent.total !== null ? Math.round(selectedStudent.total) : '—'}
+                      {selectedStudent.total !== null ? Number(selectedStudent.total.toFixed(2)) : '—'}
                     </td>
                     <td className="px-3 py-2.5 text-right font-mono tabular-nums">
                       {pick('Avg:', 'ម.ភាគ៖', '平均：')} {selectedStudent.average !== null ? selectedStudent.average.toFixed(2) : '—'}

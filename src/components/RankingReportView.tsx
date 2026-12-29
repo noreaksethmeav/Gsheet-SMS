@@ -230,7 +230,7 @@ export function RankingReportView({
             {analytics.kpis.cohortAverage !== null ? analytics.kpis.cohortAverage.toFixed(2) : '—'}
           </p>
           <p className="mt-0.5 text-xs text-slate-500 font-mono tabular-nums truncate">
-            Max {analytics.kpis.highestScore !== null ? Math.round(analytics.kpis.highestScore) : '—'} · {analytics.kpis.topStudentName}
+            Max {analytics.kpis.highestScore !== null ? (analytics.isSubjectFocus ? Number(analytics.kpis.highestScore.toFixed(2)) : analytics.kpis.highestScore.toFixed(2)) : '—'} · {analytics.kpis.topStudentName}
           </p>
         </div>
       </div>
@@ -368,7 +368,7 @@ export function RankingReportView({
                       {b.avgScore !== null ? b.avgScore.toFixed(2) : '—'}
                     </td>
                     <td className="px-4 py-2.5 text-right font-mono tabular-nums text-slate-700">
-                      {b.highestScore !== null ? Math.round(b.highestScore) : '—'}
+                      {b.highestScore !== null ? (analytics.isSubjectFocus ? Number(b.highestScore.toFixed(2)) : b.highestScore.toFixed(2)) : '—'}
                     </td>
                     <td className="px-4 py-2.5 text-slate-800 whitespace-nowrap">
                       {b.topStudentName}
@@ -442,10 +442,10 @@ export function RankingReportView({
                       <td className="px-4 py-2.5 text-right font-mono tabular-nums text-slate-800">
                         {analytics.isSubjectFocus
                           ? r.subjectScore !== null
-                            ? Math.round(r.subjectScore)
+                            ? Number(r.subjectScore.toFixed(2))
                             : '—'
                           : r.total !== null
-                            ? Math.round(r.total)
+                            ? Number(r.total.toFixed(2))
                             : '—'}
                       </td>
                       <td className="px-4 py-2.5 text-right font-mono tabular-nums font-semibold text-slate-900">

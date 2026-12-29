@@ -14,7 +14,7 @@ import {
   TRACK_LABELS,
 } from '../constants/moeys';
 import type { SchoolClass, SchoolDatabase } from '../types/school';
-import { getClassCurriculum } from '../utils/analytics';
+import { getClassCurriculum, lookupTermSubjectScore } from '../utils/analytics';
 import { downloadCsv } from '../utils/exports';
 
 type DecisionCategory = 'HONOR' | 'ON_TRACK' | 'SUPPORT' | 'AT_RISK' | 'MISSING';
@@ -87,23 +87,13 @@ export function EvaluationDecisionsView({
         : activeClasses.filter((c) => c.classCode === classFilter);
     const allowedCodes = new Set(targetClasses.map((c) => c.classCode));
 
-    const constituents =
-      termMeta.isAggregate && termMeta.constituentTerms ? termMeta.constituentTerms : [termId];
-
-    // Score buckets
-    const buckets = new Map<string, number[]>();
+    // Score lookup index scoped to active academic year and target classes
+    const scoreIndex = new Map<string, number>();
     for (const sc of db.scores) {
-      if (sc.academicYear !== db.config.activeAcademicYear) continue;
-      if (termId === 'annual' || constituents.includes(sc.termId)) {
-        const key = `${sc.studentId}|${sc.subjectCode}`;
-        if (!buckets.has(key)) buckets.set(key, []);
-        buckets.get(key)!.push(sc.score);
+      if (sc.academicYear === db.config.activeAcademicYear && allowedCodes.has(sc.classCode)) {
+        scoreIndex.set(`${sc.studentId}|${sc.termId}|${sc.subjectCode}`, sc.score);
       }
     }
-    const avgScoreMap = new Map<string, number>();
-    buckets.forEach((vals, key) => {
-      avgScoreMap.set(key, vals.reduce((a, b) => a + b, 0) / vals.length);
-    });
 
     // Attendance unexcused absences + lates
     const absenceMap = new Map<string, number>();
@@ -125,24 +115,23 @@ export function EvaluationDecisionsView({
       .map((st) => {
         const schoolClass = classMap.get(st.classCode)!;
         const curr = currCache.get(st.classCode) || [];
+        const classTotalMax = curr.reduce((s, sub) => s + sub.maxScore, 0);
         let sum = 0;
-        let maxSum = 0;
         let scoredCount = 0;
         const weakSubjects: string[] = [];
 
         for (const sub of curr) {
-          const val = avgScoreMap.get(`${st.studentId}|${sub.subject.code}`);
-          if (val !== undefined) {
+          const val = lookupTermSubjectScore(st.studentId, sub.subject.code, termId, scoreIndex);
+          if (val !== null) {
             scoredCount += 1;
             sum += val;
-            maxSum += sub.maxScore;
-            if (val < sub.maxScore * 0.5) {
+            if (val + 1e-9 < sub.maxScore * 0.5) {
               weakSubjects.push(sub.subject.khmerName);
             }
           }
         }
 
-        const avg = scoredCount > 0 && maxSum > 0 ? (sum / maxSum) * 50 : null;
+        const avg = scoredCount > 0 && classTotalMax > 0 ? (sum / classTotalMax) * 50 : null;
         const absences = absenceMap.get(st.studentId) || 0;
         const missingCount = Math.max(0, curr.length - scoredCount);
 

@@ -8,7 +8,7 @@ import {
   TRACK_LABELS,
 } from '../constants/moeys';
 import type { SchoolClass, SchoolDatabase } from '../types/school';
-import { getClassCurriculum } from '../utils/analytics';
+import { getClassCurriculum, lookupTermSubjectScore } from '../utils/analytics';
 
 const MENTION_BADGE: Record<string, string> = {
   A: 'bg-emerald-100 text-emerald-800',
@@ -85,27 +85,14 @@ export function TrackingBookView({
   const { scoreMap, studentStats, rankMap } = useMemo(() => {
     const sMap = new Map<string, number>();
     const activeYear = db.config.activeAcademicYear;
-    const constituentTerms =
-      termMeta.isAggregate && termMeta.constituentTerms
-        ? termMeta.constituentTerms
-        : [termId];
-
-    const buckets = new Map<string, number[]>();
+    const scoreIndex = new Map<string, number>();
     for (const sc of db.scores) {
-      if (sc.academicYear !== activeYear) continue;
-      if (termId === 'annual') {
-        const key = `${sc.studentId}|${sc.subjectCode}`;
-        if (!buckets.has(key)) buckets.set(key, []);
-        buckets.get(key)!.push(sc.score);
-      } else if (constituentTerms.includes(sc.termId)) {
-        const key = `${sc.studentId}|${sc.subjectCode}`;
-        if (!buckets.has(key)) buckets.set(key, []);
-        buckets.get(key)!.push(sc.score);
+      if (sc.academicYear === activeYear && (!selectedClass || sc.classCode === selectedClass.classCode)) {
+        scoreIndex.set(`${sc.studentId}|${sc.termId}|${sc.subjectCode}`, sc.score);
       }
     }
-    buckets.forEach((vals, key) => {
-      sMap.set(key, vals.reduce((a, b) => a + b, 0) / vals.length);
-    });
+
+    const classTotalMax = classSubjects.reduce((sum, sub) => sum + sub.maxScore, 0);
 
     const stats = new Map<
       string,
@@ -115,20 +102,19 @@ export function TrackingBookView({
 
     for (const st of students) {
       let sum = 0;
-      let maxSum = 0;
       let hasAny = false;
       for (const sub of classSubjects) {
-        const val = sMap.get(`${st.studentId}|${sub.subject.code}`);
-        if (val !== undefined) {
+        const val = lookupTermSubjectScore(st.studentId, sub.subject.code, termId, scoreIndex);
+        if (val !== null) {
+          sMap.set(`${st.studentId}|${sub.subject.code}`, val);
           hasAny = true;
           sum += val;
-          maxSum += sub.maxScore;
         }
       }
-      const avg = hasAny && maxSum > 0 ? (sum / maxSum) * 50 : null;
+      const avg = hasAny && classTotalMax > 0 ? (sum / classTotalMax) * 50 : null;
       stats.set(st.studentId, {
         total: hasAny ? sum : null,
-        maxTotal: maxSum,
+        maxTotal: classTotalMax,
         avg,
         mention: computeMention50(avg),
       });
