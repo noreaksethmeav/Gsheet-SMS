@@ -1,5 +1,6 @@
 import * as XLSX from 'xlsx';
-import { MENTION_ORDER } from '../constants/moeys';
+import { MENTION_ORDER, getLocalizedSubjectName } from '../constants/moeys';
+import type { AppLang } from '../i18n/translations';
 import type {
   ClassBreakdownRow,
   EvaluatedStudentRow,
@@ -98,6 +99,115 @@ export function buildScoresMatrixExportRows(params: {
   });
 
   return [[title], [`Filters: ${filterSummary}`], [`Rows: ${rows.length}`], [], header, ...data];
+}
+
+export interface PerClassExportGroup {
+  classCode: string;
+  grade: number;
+  trackLabel: string;
+  subjects: SubjectDef[];
+  rows: EvaluatedStudentRow[];
+  totalStudents: number;
+  evaluated: number;
+  passed: number;
+  failed: number;
+  passRate: number;
+  failRate: number;
+  classAverage: number | null;
+}
+
+export function buildPerClassExportSheets(params: {
+  title: string;
+  termLabel: string;
+  groups: PerClassExportGroup[];
+  focusedSubject: SubjectDef | null;
+  lang?: AppLang;
+}): Array<{ name: string; rows: (string | number)[][] }> {
+  const { title, termLabel, groups, focusedSubject, lang = 'km' } = params;
+
+  const lbl =
+    lang === 'en'
+      ? { rank: 'Rank', id: 'ID', name: 'Student Name', gender: 'Gender', total: 'Total', avg: 'Avg /50', mention: 'Mention', result: 'Result', m: 'M', f: 'F', pass: 'Pass', fail: 'Fail', none: 'No Score' }
+      : lang === 'zh'
+        ? { rank: '排名', id: '学号', name: '姓名', gender: '性别', total: '总分', avg: '平均 /50', mention: '等级', result: '结果', m: '男', f: '女', pass: '及格', fail: '不及格', none: '无成绩' }
+        : { rank: 'ចំ.ថ្នាក់', id: 'អត្តលេខ', name: 'គោត្តនាម និងនាម', gender: 'ភេទ', total: 'សរុប', avg: 'ម.ភាគ', mention: 'និទ្ទេស', result: 'លទ្ធផល', m: 'ប', f: 'ស', pass: 'ជាប់', fail: 'ធ្លាក់', none: 'គ្មានពិន្ទុ' };
+
+  return groups.map((g) => {
+    const header: (string | number)[] = focusedSubject
+      ? [
+          lbl.rank,
+          lbl.id,
+          lbl.name,
+          lbl.gender,
+          `${getLocalizedSubjectName(focusedSubject, lang, true)} (${focusedSubject.maxScore})`,
+          lbl.avg,
+          lbl.mention,
+          lbl.result,
+        ]
+      : [
+          lbl.rank,
+          lbl.id,
+          lbl.name,
+          lbl.gender,
+          ...g.subjects.map((s) => getLocalizedSubjectName(s, lang, true)),
+          lbl.total,
+          lbl.avg,
+          lbl.mention,
+          lbl.result,
+        ];
+
+    const data = g.rows.map((r) => {
+      if (focusedSubject) {
+        return [
+          r.activeRank ?? '',
+          r.student.studentId,
+          r.student.khmerName,
+          r.student.gender === 'F' ? lbl.f : lbl.m,
+          r.subjectScore !== null ? Math.round(r.subjectScore) : '',
+          r.subjectNormalized50 !== null ? Number(r.subjectNormalized50.toFixed(2)) : '',
+          r.subjectMention ?? '',
+          r.subjectStatus === 'pass' ? lbl.pass : r.subjectStatus === 'fail' ? lbl.fail : lbl.none,
+        ];
+      }
+      return [
+        r.activeRank ?? '',
+        r.student.studentId,
+        r.student.khmerName,
+        r.student.gender === 'F' ? lbl.f : lbl.m,
+        ...g.subjects.map((s) => {
+          if (!r.enabledSubjects.includes(s.code)) return '—';
+          const val = r.subjectScores[s.code];
+          return val !== null && val !== undefined ? Math.round(val) : '';
+        }),
+        r.total !== null ? Math.round(r.total) : '',
+        r.average !== null ? Number(r.average.toFixed(2)) : '',
+        r.mention ?? '',
+        r.status === 'pass' ? lbl.pass : r.status === 'fail' ? lbl.fail : lbl.none,
+      ];
+    });
+
+    const sheetRows: (string | number)[][] = [
+      [`${title} — Class ${g.classCode}`],
+      [
+        `Period: ${termLabel}`,
+        `Grade: ${g.grade}`,
+        `Track: ${g.trackLabel}`,
+        `Students: ${g.totalStudents}`,
+        `Evaluated: ${g.evaluated}`,
+        `Passed: ${g.passed} (${g.passRate.toFixed(1)}%)`,
+        `Failed: ${g.failed} (${g.failRate.toFixed(1)}%)`,
+        `Class Avg (/50): ${g.classAverage !== null ? g.classAverage.toFixed(2) : '—'}`,
+      ],
+      [],
+      header,
+      ...data,
+    ];
+
+    return {
+      name: g.classCode.replace(/[:\\/?*[\]]/g, '-').slice(0, 31) || 'Class',
+      rows: sheetRows,
+    };
+  });
 }
 
 export function buildRankingExportSheets(params: {

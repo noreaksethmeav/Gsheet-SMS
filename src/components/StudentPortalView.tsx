@@ -19,10 +19,13 @@ import {
   MENTION_META,
   PERIOD_META,
   SCHOOL_LOGO_URL,
-  SCHOOL_NAME_EN,
-  SCHOOL_NAME_KM,
-  TRACK_LABELS,
+  getLocalizedSubjectName,
+  getMentionLabel,
+  getSchoolName,
+  getTermLabel,
+  getTrackLabel,
 } from '../constants/moeys';
+import { LanguageSwitcher, useLanguage } from '../i18n/LanguageContext';
 import { DEFAULT_EXAM_FILTERS, computeCohortAnalytics } from '../utils/analytics';
 import { hashPassword } from '../utils/passwordHash';
 import { buildStudentQrUrl, downloadStudentQrPng } from '../utils/qrPortal';
@@ -43,6 +46,8 @@ export function StudentPortalView({
   onChangeStudentPassword?: (newPassword: string) => Promise<void>;
   onSignOut: () => void;
 }) {
+  const { lang, t, pick } = useLanguage();
+  const schoolName = getSchoolName(lang);
   const [tab, setTab] = useState<'scores' | 'idcard' | 'attendance' | 'profile'>('scores');
   const [termId, setTermId] = useState<string>('nov');
   const [newPwd, setNewPwd] = useState('');
@@ -213,25 +218,26 @@ export function StudentPortalView({
           <div className="flex items-center gap-3 min-w-0">
             <img
               src={SCHOOL_LOGO_URL}
-              alt={SCHOOL_NAME_EN}
+              alt={schoolName}
               className="h-11 w-11 shrink-0 rounded-full bg-white p-0.5 object-contain ring-1 ring-[#E0B073]"
             />
             <div className="min-w-0">
-              <p className="truncate text-sm sm:text-base font-bold leading-snug">{SCHOOL_NAME_KM}</p>
+              <p className="truncate text-sm sm:text-base font-bold leading-snug">{schoolName}</p>
               <p className="truncate text-xs text-[#F4D4A4]">
-                ទំព័រសិស្ស · Student Portal ({displayName})
+                {pick('Student Portal', 'ទំព័រសិស្ស', '学生门户')} ({displayName})
               </p>
             </div>
           </div>
 
           <div className="flex items-center gap-2 shrink-0">
+            <LanguageSwitcher variant="dark" />
             <button
               type="button"
               onClick={onSignOut}
               className="inline-flex items-center gap-1.5 rounded-lg bg-white/10 px-3 py-1.5 text-xs font-semibold text-white hover:bg-white/20"
             >
               <LogOut className="h-3.5 w-3.5" />
-              <span>Sign Out</span>
+              <span className="hidden sm:inline">{t.actions.signOut}</span>
             </button>
           </div>
         </div>
@@ -241,10 +247,18 @@ export function StudentPortalView({
         {!db || db.students.length === 0 ? (
           <div className="rounded-xl border border-amber-200 bg-amber-50 px-5 py-4 text-sm text-amber-900">
             <p className="font-semibold">
-              មិនទាន់មានទិន្នន័យសិស្ស និងពិន្ទុដែលបាន Sync នៅលើកម្មវិធីនេះទេ។
+              {pick(
+                'No student and score data has been synced on this device yet.',
+                'មិនទាន់មានទិន្នន័យសិស្ស និងពិន្ទុដែលបាន Sync នៅលើកម្មវិធីនេះទេ។',
+                '此设备尚未同步学生和成绩数据。'
+              )}
             </p>
             <p className="mt-1 text-xs text-amber-800">
-              សូមឱ្យអ្នកគ្រប់គ្រងសាលាចូលដោយគណនី Google ម្តងដើម្បីទាញយកទិន្នន័យ Google Sheets ដាក់ក្នុងប្រព័ន្ធ។
+              {pick(
+                'Please ask the school admin to sign in with Google once to sync Google Sheets data.',
+                'សូមឱ្យអ្នកគ្រប់គ្រងសាលាចូលដោយគណនី Google ម្តងដើម្បីទាញយកទិន្នន័យ Google Sheets ដាក់ក្នុងប្រព័ន្ធ។',
+                '请让学校管理员使用 Google 登录一次以同步 Google Sheets 数据。'
+              )}
             </p>
           </div>
         ) : null}
@@ -261,13 +275,13 @@ export function StudentPortalView({
                 {displayEn ? <span className="ml-2 text-sm font-normal text-slate-500">{displayEn}</span> : null}
               </h1>
               <p className="mt-0.5 text-xs sm:text-sm text-slate-600 font-mono">
-                ID: {session.studentId} · Class: {classCode}
-                {studentClass ? ` (${TRACK_LABELS[studentClass.track].en})` : ''}
-                {db ? ` · Year: ${db.config.activeAcademicYear}` : ''}
+                {pick('ID:', 'អត្តលេខ៖', '学号：')} {session.studentId} · {pick('Class:', 'ថ្នាក់៖', '班级：')} {classCode}
+                {studentClass ? ` (${getTrackLabel(studentClass.track, lang)})` : ''}
+                {db ? ` · ${pick('Year:', 'ឆ្នាំ៖', '学年：')} ${db.config.activeAcademicYear}` : ''}
               </p>
               {homeroomTeacher && (
                 <p className="mt-0.5 text-xs text-slate-500">
-                  គ្រូបន្ទុកថ្នាក់ · Homeroom: {homeroomTeacher.khmerName} ({homeroomTeacher.phone || homeroomTeacher.teacherId})
+                  {pick('Homeroom:', 'គ្រូបន្ទុកថ្នាក់៖', '班主任：')} {homeroomTeacher.khmerName} ({homeroomTeacher.phone || homeroomTeacher.teacherId})
                 </p>
               )}
             </div>
@@ -279,7 +293,7 @@ export function StudentPortalView({
             className="inline-flex items-center gap-1.5 rounded-lg border border-slate-200 bg-white px-3.5 py-2 text-xs font-medium text-slate-700 hover:bg-slate-50 no-print"
           >
             <Printer className="h-3.5 w-3.5" />
-            Print Report
+            {pick('Print Report', 'បោះពុម្ពរបាយការណ៍', '打印报告')}
           </button>
         </section>
 
@@ -290,10 +304,11 @@ export function StudentPortalView({
               <ShieldAlert className="h-5 w-5 text-amber-700 shrink-0 mt-0.5" />
               <div className="text-xs sm:text-sm text-amber-950">
                 <p className="font-bold">
-                  សូមផ្លាស់ប្តូរពាក្យសម្ងាត់ដើម (123) ដើម្បីសុវត្ថិភាពគណនីរបស់អ្នក
-                </p>
-                <p className="mt-0.5 text-xs text-amber-800">
-                  You are signed in with the default password <span className="font-mono font-bold">123</span>. Change it now so only you can access your records.
+                  {pick(
+                    'Please change your default password (123) to protect your account.',
+                    'សូមផ្លាស់ប្តូរពាក្យសម្ងាត់ដើម (123) ដើម្បីសុវត្ថិភាពគណនីរបស់អ្នក',
+                    '为了账号安全，请修改您的默认密码 (123)。'
+                  )}
                 </p>
               </div>
             </div>
@@ -303,14 +318,14 @@ export function StudentPortalView({
                 onClick={() => setDismissPwdBanner(true)}
                 className="rounded-lg border border-amber-300 bg-white px-3 py-1.5 text-xs font-semibold text-amber-900 hover:bg-amber-100"
               >
-                Later
+                {pick('Later', 'ពេលក្រោយ', '稍后')}
               </button>
               <button
                 type="button"
                 onClick={() => setTab('profile')}
                 className="rounded-lg bg-[#721821] px-3.5 py-1.5 text-xs font-semibold text-white hover:bg-[#5B1118]"
               >
-                Change Password
+                {t.actions.changePassword}
               </button>
             </div>
           </div>
@@ -319,25 +334,25 @@ export function StudentPortalView({
         {/* Navigation Tabs */}
         <div className="flex flex-wrap gap-2 no-print">
           {[
-            { id: 'scores' as const, label: 'ពិន្ទុ និងរបាយការណ៍ · Scores', icon: Award },
-            { id: 'idcard' as const, label: 'បណ្ណសម្គាល់ខ្លួន · ID Card & QR', icon: IdCard },
-            { id: 'attendance' as const, label: 'វត្តមាន · Attendance', icon: ClipboardCheck },
-            { id: 'profile' as const, label: 'កាលវិភាគ & ប្រវត្តិរូប · Profile', icon: User },
-          ].map((t) => {
-            const Icon = t.icon;
+            { id: 'scores' as const, label: pick('Scores', 'ពិន្ទុ និងរបាយការណ៍', '成绩报告'), icon: Award },
+            { id: 'idcard' as const, label: pick('ID Card & QR', 'បណ្ណសម្គាល់ខ្លួន', '学生证与二维码'), icon: IdCard },
+            { id: 'attendance' as const, label: pick('Attendance', 'វត្តមាន', '考勤记录'), icon: ClipboardCheck },
+            { id: 'profile' as const, label: pick('Timetable & Profile', 'កាលវិភាគ & ប្រវត្តិរូប', '课表与资料'), icon: User },
+          ].map((tabItem) => {
+            const Icon = tabItem.icon;
             return (
               <button
-                key={t.id}
+                key={tabItem.id}
                 type="button"
-                onClick={() => setTab(t.id)}
+                onClick={() => setTab(tabItem.id)}
                 className={`inline-flex items-center gap-2 rounded-lg px-4 py-2 text-xs sm:text-sm font-semibold transition-colors ${
-                  tab === t.id
+                  tab === tabItem.id
                     ? 'bg-[#721821] text-white'
                     : 'border border-slate-200 bg-white text-slate-700 hover:bg-slate-50'
                 }`}
               >
                 <Icon className="h-4 w-4" />
-                {t.label}
+                {tabItem.label}
               </button>
             );
           })}
@@ -349,10 +364,14 @@ export function StudentPortalView({
             <div className="flex flex-wrap items-center justify-between gap-3 no-print">
               <div>
                 <h2 className="text-sm sm:text-base font-bold text-[#2B1512]">
-                  បណ្ណសម្គាល់ខ្លួនសិស្សឌីជីថល · Digital Student ID Card
+                  {pick('Digital Student ID Card', 'បណ្ណសម្គាល់ខ្លួនសិស្សឌីជីថល', '电子学生证')}
                 </h2>
                 <p className="text-xs text-[#7A6258] mt-0.5">
-                  Show this QR code to teachers for attendance verification or scan it to open your portal login.
+                  {pick(
+                    'Show this QR code to teachers for attendance verification or scan it to open your portal login.',
+                    'បង្ហាញកូដ QR នេះទៅគ្រូដើម្បីផ្ទៀងផ្ទាត់វត្តមាន ឬស្កេនដើម្បីបើកទំព័រចូលប្រព័ន្ធ។',
+                    '向教师出示此二维码以核验考勤，或扫码快速打开登录页。'
+                  )}
                 </p>
               </div>
               <div className="flex flex-wrap items-center gap-2">
@@ -364,12 +383,12 @@ export function StudentPortalView({
                   {copiedLink ? (
                     <>
                       <Check className="h-3.5 w-3.5 text-emerald-600" />
-                      Copied
+                      {pick('Copied', 'បានចម្លង', '已复制')}
                     </>
                   ) : (
                     <>
                       <Copy className="h-3.5 w-3.5" />
-                      Copy Link
+                      {pick('Copy Link', 'ចម្លងតំណ', '复制链接')}
                     </>
                   )}
                 </button>
@@ -385,7 +404,7 @@ export function StudentPortalView({
                   className="inline-flex items-center gap-1.5 rounded-lg border border-[#DFCEB8] bg-[#FAF6F0] px-3 py-1.5 text-xs font-semibold text-[#721821] hover:bg-[#F3EAD9]"
                 >
                   <Download className="h-3.5 w-3.5" />
-                  Save QR PNG
+                  {pick('Save QR PNG', 'ទាញយក QR PNG', '保存二维码图片')}
                 </button>
                 <button
                   type="button"
@@ -393,7 +412,7 @@ export function StudentPortalView({
                   className="inline-flex items-center gap-1.5 rounded-lg bg-[#721821] px-3.5 py-1.5 text-xs font-semibold text-white hover:bg-[#5B1118]"
                 >
                   <Printer className="h-3.5 w-3.5" />
-                  Print ID Card
+                  {pick('Print ID Card', 'បោះពុម្ពកាតសិស្ស', '打印学生证')}
                 </button>
               </div>
             </div>
@@ -409,7 +428,7 @@ export function StudentPortalView({
 
             <div className="rounded-lg border border-[#E8DAC6] bg-[#FAF6F0] px-4 py-3 text-xs text-[#5A423A] flex flex-wrap items-center justify-between gap-2 no-print">
               <span>
-                Student Portal Login ID:{' '}
+                {pick('Student Portal Login ID:', 'អត្តលេខចូលប្រព័ន្ធ៖', '学生登录学号：')}{' '}
                 <strong className="font-mono text-[#721821]">{session.studentId}</strong>
               </span>
               <span className="font-mono text-[11px] text-[#7A6258] break-all">{qrUrl}</span>
@@ -423,10 +442,14 @@ export function StudentPortalView({
             <div className="flex flex-wrap items-center justify-between gap-3 border-b border-slate-200 bg-slate-50 px-5 py-3.5">
               <div>
                 <h2 className="text-sm font-semibold text-slate-900">
-                  ព្រឹត្តិបត្រពិន្ទុ · Report Card ({currentTerm?.labelKm ?? effectiveTermId})
+                  {pick('Report Card', 'ព្រឹត្តិបត្រពិន្ទុ', '成绩单')} ({getTermLabel(currentTerm, lang) || effectiveTermId})
                 </h2>
                 <p className="text-xs text-slate-500">
-                  Subject scores and totals show whole integers; averages keep 2 decimals.
+                  {pick(
+                    'Subject scores and totals show whole integers; averages keep 2 decimals.',
+                    'ពិន្ទុមុខវិជ្ជា និងសរុបបង្ហាញជាចំនួនគត់ ចំណែកមធ្យមភាគរក្សា ២ ខ្ទង់ក្រោយក្បៀស។',
+                    '单科成绩与总分为整数，平均分保留两位小数。'
+                  )}
                 </p>
               </div>
               <select
@@ -434,9 +457,9 @@ export function StudentPortalView({
                 onChange={(e) => setTermId(e.target.value)}
                 className="rounded-lg border border-slate-200 bg-white px-3 py-1.5 text-xs font-medium text-slate-800 no-print"
               >
-                {availableTerms.map((t) => (
-                  <option key={t.id} value={t.id}>
-                    {t.labelKm} · {t.labelEn}
+                {availableTerms.map((termItem) => (
+                  <option key={termItem.id} value={termItem.id}>
+                    {getTermLabel(termItem, lang)}
                   </option>
                 ))}
               </select>
@@ -444,38 +467,42 @@ export function StudentPortalView({
 
             {!evaluatedRow ? (
               <div className="px-6 py-10 text-center text-sm text-slate-500">
-                No scores recorded yet for {classCode} in {currentTerm?.labelEn ?? effectiveTermId}.
+                {pick(
+                  `No scores recorded yet for ${classCode} in ${getTermLabel(currentTerm, lang) || effectiveTermId}.`,
+                  `មិនទាន់មានពិន្ទុសម្រាប់ថ្នាក់ ${classCode} ក្នុង${getTermLabel(currentTerm, lang) || effectiveTermId}ទេ។`,
+                  `${classCode} 班在${getTermLabel(currentTerm, lang) || effectiveTermId}暂无成绩记录。`
+                )}
               </div>
             ) : (
               <div className="p-5 space-y-5">
                 <div className="grid grid-cols-2 gap-3 sm:grid-cols-4">
                   <div className="rounded-lg border border-slate-200 p-3.5">
-                    <p className="text-xs text-slate-500">ពិន្ទុសរុប · Total</p>
+                    <p className="text-xs text-slate-500">{pick('Total', 'ពិន្ទុសរុប', '总分')}</p>
                     <p className="mt-1 font-mono text-xl font-bold text-slate-900">
                       {evaluatedRow.total !== null ? Math.round(evaluatedRow.total) : '—'}
                     </p>
                   </div>
                   <div className="rounded-lg border border-slate-200 p-3.5">
-                    <p className="text-xs text-slate-500">មធ្យមភាគ · Average</p>
+                    <p className="text-xs text-slate-500">{pick('Average', 'មធ្យមភាគ', '平均分')}</p>
                     <p className="mt-1 font-mono text-xl font-bold text-[#721821]">
                       {evaluatedRow.average !== null ? evaluatedRow.average.toFixed(2) : '—'}
                     </p>
                   </div>
                   <div className="rounded-lg border border-slate-200 p-3.5">
-                    <p className="text-xs text-slate-500">ចំណាត់ថ្នាក់ · Rank</p>
+                    <p className="text-xs text-slate-500">{pick('Rank', 'ចំណាត់ថ្នាក់', '排名')}</p>
                     <p className="mt-1 font-mono text-xl font-bold text-slate-900">
                       {evaluatedRow.overallRank !== null ? `#${evaluatedRow.overallRank}` : '—'}
                     </p>
                   </div>
                   <div className="rounded-lg border border-slate-200 p-3.5">
-                    <p className="text-xs text-slate-500">និទ្ទេស · Mention</p>
+                    <p className="text-xs text-slate-500">{pick('Mention', 'និទ្ទេស', '等级')}</p>
                     <p
                       className={`mt-1 text-xl font-bold ${
                         evaluatedRow.mention ? MENTION_META[evaluatedRow.mention].textClass : 'text-slate-400'
                       }`}
                     >
                       {evaluatedRow.mention
-                        ? `${evaluatedRow.mention} · ${MENTION_META[evaluatedRow.mention].labelEn}`
+                        ? `${evaluatedRow.mention} · ${getMentionLabel(evaluatedRow.mention, lang)}`
                         : '—'}
                     </p>
                   </div>
@@ -485,10 +512,10 @@ export function StudentPortalView({
                   <table className="w-full border-collapse text-sm border border-slate-200">
                     <thead>
                       <tr className="bg-slate-50 border-b border-slate-200 text-xs font-semibold text-slate-600">
-                        <th className="px-4 py-2.5 text-left">មុខវិជ្ជា · Subject</th>
-                        <th className="px-4 py-2.5 text-right">ពិន្ទុ · Score</th>
-                        <th className="px-4 py-2.5 text-right">អតិបរមា · Max</th>
-                        <th className="px-4 py-2.5 text-left">និទ្ទេស · Mention</th>
+                        <th className="px-4 py-2.5 text-left">{pick('Subject', 'មុខវិជ្ជា', '科目')}</th>
+                        <th className="px-4 py-2.5 text-right">{pick('Score', 'ពិន្ទុ', '成绩')}</th>
+                        <th className="px-4 py-2.5 text-right">{pick('Max', 'អតិបរមា', '满分')}</th>
+                        <th className="px-4 py-2.5 text-left">{pick('Mention', 'និទ្ទេស', '等级')}</th>
                       </tr>
                     </thead>
                     <tbody className="divide-y divide-slate-200">
@@ -500,7 +527,7 @@ export function StudentPortalView({
                         return (
                           <tr key={code}>
                             <td className="px-4 py-2.5 text-slate-900">
-                              {sub ? `${sub.khmerName} · ${sub.englishName}` : code}
+                              {sub ? getLocalizedSubjectName(sub, lang) : code}
                             </td>
                             <td className="px-4 py-2.5 text-right font-mono tabular-nums font-semibold">
                               {sc !== null && sc !== undefined ? Math.round(sc) : '—'}
@@ -513,7 +540,7 @@ export function StudentPortalView({
                                 mn ? MENTION_META[mn].textClass : 'text-slate-400'
                               }`}
                             >
-                              {mn ? `${mn} · ${MENTION_META[mn].labelEn}` : '—'}
+                              {mn ? `${mn} · ${getMentionLabel(mn, lang)}` : '—'}
                             </td>
                           </tr>
                         );
@@ -531,19 +558,19 @@ export function StudentPortalView({
           <section className="space-y-4">
             <div className="grid grid-cols-2 gap-3 sm:grid-cols-4">
               <div className="rounded-xl border border-slate-200 bg-white p-4">
-                <p className="text-xs text-slate-500">Present (មក)</p>
+                <p className="text-xs text-slate-500">{t.status.present}</p>
                 <p className="mt-1 font-mono text-2xl font-bold text-emerald-700">{attendanceCounts.PRESENT}</p>
               </div>
               <div className="rounded-xl border border-slate-200 bg-white p-4">
-                <p className="text-xs text-slate-500">Absent (អវត្តមាន)</p>
+                <p className="text-xs text-slate-500">{t.status.absent}</p>
                 <p className="mt-1 font-mono text-2xl font-bold text-rose-700">{attendanceCounts.ABSENT}</p>
               </div>
               <div className="rounded-xl border border-slate-200 bg-white p-4">
-                <p className="text-xs text-slate-500">Excused (ច្បាប់)</p>
+                <p className="text-xs text-slate-500">{t.status.excused}</p>
                 <p className="mt-1 font-mono text-2xl font-bold text-amber-700">{attendanceCounts.EXCUSED}</p>
               </div>
               <div className="rounded-xl border border-slate-200 bg-white p-4">
-                <p className="text-xs text-slate-500">Late (យឺត)</p>
+                <p className="text-xs text-slate-500">{t.status.late}</p>
                 <p className="mt-1 font-mono text-2xl font-bold text-slate-700">{attendanceCounts.LATE}</p>
               </div>
             </div>
@@ -551,15 +578,15 @@ export function StudentPortalView({
             <div className="rounded-xl border border-slate-200 bg-white overflow-hidden">
               {myAttendance.length === 0 ? (
                 <div className="px-6 py-10 text-center text-sm text-slate-500">
-                  No attendance records found yet.
+                  {pick('No attendance records found yet.', 'មិនទាន់មានកំណត់ត្រាវត្តមានទេ។', '暂无考勤记录。')}
                 </div>
               ) : (
                 <table className="w-full text-left text-sm">
                   <thead>
                     <tr className="border-b border-slate-200 bg-slate-50 text-xs font-semibold text-slate-600">
-                      <th className="px-4 py-2.5">Date</th>
-                      <th className="px-4 py-2.5">Status</th>
-                      <th className="px-4 py-2.5">Note</th>
+                      <th className="px-4 py-2.5">{pick('Date', 'កាលបរិច្ឆេទ', '日期')}</th>
+                      <th className="px-4 py-2.5">{pick('Status', 'ស្ថានភាព', '状态')}</th>
+                      <th className="px-4 py-2.5">{pick('Note', 'កំណត់សម្គាល់', '备注')}</th>
                     </tr>
                   </thead>
                   <tbody className="divide-y divide-slate-200">
@@ -582,36 +609,38 @@ export function StudentPortalView({
           <div className="grid grid-cols-1 gap-5 lg:grid-cols-2">
             {/* Student Details */}
             <section className="rounded-xl border border-slate-200 bg-white p-5 space-y-3">
-              <h2 className="text-sm font-semibold text-slate-900">ប្រវត្តិរូបសិស្ស · Student Profile</h2>
+              <h2 className="text-sm font-semibold text-slate-900">
+                {pick('Student Profile', 'ប្រវត្តិរូបសិស្ស', '学生档案')}
+              </h2>
               <dl className="grid grid-cols-2 gap-3 text-xs sm:text-sm">
                 <div>
-                  <dt className="text-xs text-slate-500">Student ID</dt>
+                  <dt className="text-xs text-slate-500">{pick('Student ID', 'អត្តលេខសិស្ស', '学号')}</dt>
                   <dd className="font-mono font-semibold text-slate-900">{session.studentId}</dd>
                 </div>
                 <div>
-                  <dt className="text-xs text-slate-500">Class</dt>
+                  <dt className="text-xs text-slate-500">{pick('Class', 'ថ្នាក់', '班级')}</dt>
                   <dd className="font-mono font-semibold text-slate-900">{classCode}</dd>
                 </div>
                 <div>
-                  <dt className="text-xs text-slate-500">Gender</dt>
+                  <dt className="text-xs text-slate-500">{pick('Gender', 'ភេទ', '性别')}</dt>
                   <dd className="text-slate-900">
-                    {student?.gender === 'F' ? 'Female (ស្រី)' : student?.gender === 'M' ? 'Male (ប្រុស)' : '—'}
+                    {student?.gender === 'F' ? t.status.female : student?.gender === 'M' ? t.status.male : '—'}
                   </dd>
                 </div>
                 <div>
-                  <dt className="text-xs text-slate-500">DOB</dt>
+                  <dt className="text-xs text-slate-500">{pick('DOB', 'ថ្ងៃកំណើត', '出生日期')}</dt>
                   <dd className="font-mono text-slate-900">{student?.dob || '—'}</dd>
                 </div>
                 <div>
-                  <dt className="text-xs text-slate-500">Grade</dt>
+                  <dt className="text-xs text-slate-500">{pick('Grade', 'កម្រិតថ្នាក់', '年级')}</dt>
                   <dd className="font-mono text-slate-900">{student?.grade || '—'}</dd>
                 </div>
                 <div>
-                  <dt className="text-xs text-slate-500">Guardian Name</dt>
+                  <dt className="text-xs text-slate-500">{pick('Guardian Name', 'ឈ្មោះអាណាព្យាបាល', '监护人姓名')}</dt>
                   <dd className="text-slate-900">{student?.guardianName || '—'}</dd>
                 </div>
                 <div className="col-span-2">
-                  <dt className="text-xs text-slate-500">Guardian Phone</dt>
+                  <dt className="text-xs text-slate-500">{pick('Guardian Phone', 'លេខអាណាព្យាបាល', '监护人电话')}</dt>
                   <dd className="font-mono text-slate-900">
                     {student?.guardianPhone || student?.phone || session.phone || '—'}
                   </dd>
@@ -623,7 +652,7 @@ export function StudentPortalView({
             <form onSubmit={handlePasswordSubmit} className="rounded-xl border border-slate-200 bg-white p-5 space-y-3">
               <h2 className="text-sm font-semibold text-slate-900 flex items-center gap-2">
                 <KeyRound className="h-4 w-4 text-[#721821]" />
-                ផ្លាស់ប្តូរពាក្យសម្ងាត់ · Change Password
+                {t.actions.changePassword}
               </h2>
               {pwdMsg && (
                 <div
@@ -641,7 +670,7 @@ export function StudentPortalView({
                 required
                 value={newPwd}
                 onChange={(e) => setNewPwd(e.target.value)}
-                placeholder="New password (at least 4 chars)"
+                placeholder={pick('New password (at least 4 chars)', 'ពាក្យសម្ងាត់ថ្មី (យ៉ាងតិច ៤ តួ)', '新密码（至少4位）')}
                 className="w-full rounded-lg border border-slate-200 px-3 py-2 text-sm"
               />
               <input
@@ -649,7 +678,7 @@ export function StudentPortalView({
                 required
                 value={confirmPwd}
                 onChange={(e) => setConfirmPwd(e.target.value)}
-                placeholder="Confirm new password"
+                placeholder={pick('Confirm new password', 'បញ្ជាក់ពាក្យសម្ងាត់ថ្មី', '确认新密码')}
                 className="w-full rounded-lg border border-slate-200 px-3 py-2 text-sm"
               />
               <button
@@ -657,7 +686,9 @@ export function StudentPortalView({
                 disabled={savingPwd}
                 className="rounded-lg bg-[#721821] px-4 py-2 text-xs font-semibold text-white hover:bg-[#5B1118] disabled:opacity-60"
               >
-                {savingPwd ? 'Saving...' : 'Update Password'}
+                {savingPwd
+                  ? pick('Saving...', 'កំពុងរក្សាទុក...', '保存中...')
+                  : pick('Update Password', 'ធ្វើបច្ចុប្បន្នភាពពាក្យសម្ងាត់', '更新密码')}
               </button>
             </form>
 
@@ -666,19 +697,23 @@ export function StudentPortalView({
               <div className="border-b border-slate-200 bg-slate-50 px-5 py-3 flex items-center gap-2">
                 <Calendar className="h-4 w-4 text-slate-500" />
                 <h2 className="text-sm font-semibold text-slate-900">
-                  កាលវិភាគថ្នាក់ {classCode} · Class Timetable
+                  {pick(`Class Timetable — ${classCode}`, `កាលវិភាគថ្នាក់ ${classCode}`, `${classCode} 班课程表`)}
                 </h2>
               </div>
               {myTimetable.length === 0 ? (
                 <div className="px-6 py-8 text-center text-sm text-slate-500">
-                  No timetable published for class {classCode} yet.
+                  {pick(
+                    `No timetable published for class ${classCode} yet.`,
+                    `មិនទាន់មានកាលវិភាគសម្រាប់ថ្នាក់ ${classCode} ទេ។`,
+                    `${classCode} 班尚未发布课程表。`
+                  )}
                 </div>
               ) : (
                 <div className="overflow-x-auto">
                   <table className="w-full border-collapse text-xs">
                     <thead>
                       <tr className="bg-slate-50 border-b border-slate-200">
-                        <th className="px-3 py-2 text-left">Period</th>
+                        <th className="px-3 py-2 text-left">{pick('Period', 'ម៉ោងសិក្សា', '节次')}</th>
                         {DAYS_OF_WEEK.map((d) => (
                           <th key={d} className="px-3 py-2 text-left">{d}</th>
                         ))}
@@ -695,7 +730,7 @@ export function StudentPortalView({
                             const sub = slot ? db?.subjects.find((s) => s.code === slot.subjectCode) : null;
                             return (
                               <td key={d} className="px-3 py-2 text-slate-700">
-                                {slot ? sub?.khmerName || slot.subjectCode : '—'}
+                                {slot ? (sub ? getLocalizedSubjectName(sub, lang) : slot.subjectCode) : '—'}
                               </td>
                             );
                           })}

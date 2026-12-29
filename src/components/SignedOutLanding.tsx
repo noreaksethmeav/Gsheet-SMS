@@ -1,7 +1,8 @@
 import { useState } from 'react';
 import { Eye, EyeOff, LogIn, QrCode, Smartphone, UserPlus, X } from 'lucide-react';
 import angkorSunrise from '../assets/images/angkor_sunrise_1798209723320.jpg';
-import { SCHOOL_LOGO_URL, SCHOOL_NAME_EN, SCHOOL_NAME_KM } from '../constants/moeys';
+import { SCHOOL_LOGO_URL, SCHOOL_NAME_EN, getSchoolName } from '../constants/moeys';
+import { LanguageSwitcher, useLanguage } from '../i18n/LanguageContext';
 
 export function SignedOutLanding({
   onSignIn,
@@ -24,6 +25,8 @@ export function SignedOutLanding({
   notice: string | null;
   initialStudentId?: string;
 }) {
+  const { lang, t, pick } = useLanguage();
+  const schoolName = getSchoolName(lang);
   const [tab, setTab] = useState<'login' | 'register'>('login');
   const [identifier, setIdentifier] = useState(initialStudentId || '');
   const [password, setPassword] = useState('');
@@ -124,21 +127,25 @@ export function SignedOutLanding({
           {/* Bottom School Lockup */}
           <div className="relative z-10 px-6 pb-5 pt-20 sm:px-8 sm:pb-6">
             <p className="text-xs sm:text-[13px] font-medium text-[#F4D4A4]">
-              ព្រះរាជាណាចក្រកម្ពុជា · ក្រសួងអប់រំ យុវជន និងកីឡា
+              {pick(
+                'Kingdom of Cambodia · Ministry of Education, Youth and Sport',
+                'ព្រះរាជាណាចក្រកម្ពុជា · ក្រសួងអប់រំ យុវជន និងកីឡា',
+                '柬埔寨王国 · 教育、青年与体育部'
+              )}
             </p>
             <h2 className="mt-1.5 text-2xl sm:text-[32px] font-bold leading-snug text-white drop-shadow-sm">
-              {SCHOOL_NAME_KM}
+              {schoolName}
             </h2>
             <p className="mt-1 text-sm sm:text-[15px] font-medium text-[#F4EAE0]">
-              {SCHOOL_NAME_EN}
+              {lang === 'en' ? t.appSubtitle : SCHOOL_NAME_EN}
             </p>
 
             <div className="mt-5 border-t border-[#D9B178]/40 pt-3.5 flex flex-wrap items-center gap-x-3 gap-y-1 text-xs sm:text-[13px] text-[#EEDEC9]">
-              <span>ថ្នាក់ទី ៧–១២</span>
+              <span>{pick('Grades 7–12', 'ថ្នាក់ទី ៧–១២', '7–12年级')}</span>
               <span className="text-[#D9B178]" aria-hidden="true">•</span>
-              <span>៣៩ បន្ទប់រៀន</span>
+              <span>{pick('39 Classrooms', '៣៩ បន្ទប់រៀន', '39个班级')}</span>
               <span className="text-[#D9B178]" aria-hidden="true">•</span>
-              <span>ឆ្នាំសិក្សា 2026-2027</span>
+              <span>{pick('Academic Year 2026-2027', 'ឆ្នាំសិក្សា 2026-2027', '2026-2027学年')}</span>
             </div>
           </div>
 
@@ -156,16 +163,27 @@ export function SignedOutLanding({
         {/* Right Form Panel */}
         <section className="lg:col-span-6 flex flex-col justify-center bg-white px-6 py-8 sm:px-10 sm:py-10 lg:px-12">
           <div className="mx-auto w-full max-w-[410px] space-y-5">
-            {/* Heading */}
+            {/* Heading + Language Switcher */}
             <div>
-              <p className="text-xs font-semibold text-[#C89448]">
-                ប្រព័ន្ធគ្រប់គ្រងសាលារៀន
-              </p>
+              <div className="flex items-center justify-between gap-2">
+                <p className="text-xs font-semibold text-[#C89448]">
+                  {t.appSubtitle}
+                </p>
+                <LanguageSwitcher variant="light" />
+              </div>
               <h1 className="mt-1.5 text-[24px] sm:text-[28px] font-bold leading-[1.35] text-[#6B1821]">
-                ប្រព័ន្ធគ្រប់គ្រង {SCHOOL_NAME_KM}
+                {pick(
+                  `Welcome to ${schoolName}`,
+                  `ប្រព័ន្ធគ្រប់គ្រង ${schoolName}`,
+                  `${schoolName}管理系统`
+                )}
               </h1>
               <p className="mt-2.5 text-[13px] leading-relaxed text-[#6E5C54]">
-                ចូលប្រើប្រាស់ដោយឈ្មោះអ្នកប្រើប្រាស់ / លេខទូរស័ព្ទ / អត្តលេខសិស្ស ឬ Email និងពាក្យសម្ងាត់។ សិស្សថ្មីអាចបង្កើតគណនីបានដោយខ្លួនឯង។
+                {pick(
+                  'Sign in with your username, phone number, student ID, or email and password. New students can create an account.',
+                  'ចូលប្រើប្រាស់ដោយឈ្មោះអ្នកប្រើប្រាស់ / លេខទូរស័ព្ទ / អត្តលេខសិស្ស ឬ Email និងពាក្យសម្ងាត់។ សិស្សថ្មីអាចបង្កើតគណនីបានដោយខ្លួនឯង។',
+                  '使用用户名、手机号、学号或邮箱和密码登录。新生可自行注册学生账号。'
+                )}
               </p>
             </div>
 
@@ -183,7 +201,7 @@ export function SignedOutLanding({
                     : 'text-[#6A564D] hover:text-[#3E1F1A]'
                 }`}
               >
-                ចូលប្រព័ន្ធ
+                {pick('Sign In', 'ចូលប្រព័ន្ធ', '登录')}
               </button>
               <button
                 type="button"
@@ -197,7 +215,7 @@ export function SignedOutLanding({
                     : 'text-[#6A564D] hover:text-[#3E1F1A]'
                 }`}
               >
-                បង្កើតគណនីសិស្ស
+                {pick('Create Student Account', 'បង្កើតគណនីសិស្ស', '注册学生账号')}
               </button>
             </div>
 
@@ -207,10 +225,15 @@ export function SignedOutLanding({
                 <QrCode className="h-4 w-4 shrink-0 mt-0.5 text-[#721821]" />
                 <div className="leading-relaxed">
                   <p className="font-bold">
-                    Scanned ID Card: <span className="font-mono">{initialStudentId}</span>
+                    {pick('Scanned ID Card:', 'បានស្កេនកាតសិស្ស:', '已扫描学生证：')}{' '}
+                    <span className="font-mono">{initialStudentId}</span>
                   </p>
                   <p className="text-[#6A423A]">
-                    Sign in with your password (default <span className="font-mono font-bold">123</span>) to view your examination report, digital ID card, and profile. Teachers may sign in to verify attendance.
+                    {pick(
+                      'Sign in with your password (default 123) to view your exam report, digital ID card, and profile.',
+                      'ចូលដោយពាក្យសម្ងាត់ (ដើម 123) ដើម្បីមើលរបាយការណ៍ប្រឡង កាតសិស្សឌីជីថល និងប្រវត្តិរូប។',
+                      '请使用密码（默认 123）登录查看成绩报告、电子学生证和个人资料。'
+                    )}
                   </p>
                 </div>
               </div>
@@ -233,20 +256,20 @@ export function SignedOutLanding({
               <form onSubmit={handleLoginSubmit} className="space-y-4">
                 <label className="block">
                   <span className="mb-1.5 block text-xs font-semibold text-[#3F2A24]">
-                    អត្តលេខសិស្ស / លេខទូរស័ព្ទ ឬ Gmail
+                    {pick('Student ID / Phone or Gmail', 'អត្តលេខសិស្ស / លេខទូរស័ព្ទ ឬ Gmail', '学号 / 手机号或 Gmail')}
                   </span>
                   <input
                     type="text"
                     value={identifier}
                     onChange={(e) => setIdentifier(e.target.value)}
-                    placeholder="ឧ. CTCTK0001 ឬ 086508607"
+                    placeholder={pick('e.g. CTCTK0001 or 086508607', 'ឧ. CTCTK0001 ឬ 086508607', '例如 CTCTK0001 或 086508607')}
                     className="w-full rounded-lg border border-[#DDD0BC] bg-white px-3.5 py-2.5 text-sm text-[#2B1512] placeholder:text-[#A39287] focus:border-[#721821] focus:outline-none focus:ring-2 focus:ring-[#721821]/15"
                   />
                 </label>
 
                 <label className="block">
                   <span className="mb-1.5 block text-xs font-semibold text-[#3F2A24]">
-                    ពាក្យសម្ងាត់
+                    {pick('Password', 'ពាក្យសម្ងាត់', '密码')}
                   </span>
                   <div className="relative">
                     <input
@@ -277,10 +300,19 @@ export function SignedOutLanding({
                   }`}
                 >
                   <LogIn className="h-4 w-4" />
-                  <span>{submitting ? 'កំពុងផ្ទៀងផ្ទាត់...' : 'ចូលប្រព័ន្ធ'}</span>
+                  <span>
+                    {submitting
+                      ? pick('Verifying...', 'កំពុងផ្ទៀងផ្ទាត់...', '验证中...')
+                      : pick('Sign In', 'ចូលប្រព័ន្ធ', '登录')}
+                  </span>
                 </button>
                 <p className="text-[11px] leading-relaxed text-[#7A6258] text-center">
-                  គ្រូបង្រៀន៖ លេខទូរស័ព្ទ (មាន ឬគ្មាន 0) · សិស្ស៖ អត្តលេខសិស្ស ឬលេខទូរស័ព្ទ · ពាក្យសម្ងាត់ដើម <span className="font-mono font-semibold text-[#59131A]">123</span>
+                  {pick(
+                    'Teachers: Phone number (with or without 0) · Students: Student ID or phone · Default password:',
+                    'គ្រូបង្រៀន៖ លេខទូរស័ព្ទ (មាន ឬគ្មាន 0) · សិស្ស៖ អត្តលេខសិស្ស ឬលេខទូរស័ព្ទ · ពាក្យសម្ងាត់ដើម',
+                    '教师：手机号（含或不含0）· 学生：学号或手机号 · 默认密码：'
+                  )}{' '}
+                  <span className="font-mono font-semibold text-[#59131A]">123</span>
                 </p>
               </form>
             ) : (
@@ -288,26 +320,26 @@ export function SignedOutLanding({
                 <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
                   <label className="block">
                     <span className="mb-1 block text-xs font-semibold text-[#3F2A24]">
-                      អត្តលេខសិស្ស
+                      {pick('Student ID', 'អត្តលេខសិស្ស', '学号')}
                     </span>
                     <input
                       required
                       type="text"
                       value={regStudentId}
                       onChange={(e) => setRegStudentId(e.target.value)}
-                      placeholder="ឧ. S1001"
+                      placeholder={pick('e.g. S1001', 'ឧ. S1001', '例如 S1001')}
                       className="w-full rounded-lg border border-[#DDD0BC] bg-white px-3 py-2 text-sm text-[#2B1512] placeholder:text-[#A39287] focus:border-[#721821] focus:outline-none focus:ring-2 focus:ring-[#721821]/15"
                     />
                   </label>
                   <label className="block">
                     <span className="mb-1 block text-xs font-semibold text-[#3F2A24]">
-                      ថ្នាក់រៀន
+                      {pick('Class', 'ថ្នាក់រៀន', '班级')}
                     </span>
                     <input
                       type="text"
                       value={regClass}
                       onChange={(e) => setRegClass(e.target.value.toUpperCase())}
-                      placeholder="ឧ. 10A"
+                      placeholder={pick('e.g. 10A', 'ឧ. 10A', '例如 10A')}
                       className="w-full rounded-lg border border-[#DDD0BC] bg-white px-3 py-2 text-sm font-mono text-[#2B1512] placeholder:text-[#A39287] focus:border-[#721821] focus:outline-none focus:ring-2 focus:ring-[#721821]/15"
                     />
                   </label>
@@ -315,14 +347,14 @@ export function SignedOutLanding({
 
                 <label className="block">
                   <span className="mb-1 block text-xs font-semibold text-[#3F2A24]">
-                    គោត្តនាម និងនាម (ខ្មែរ)
+                    {pick('Full Name', 'គោត្តនាម និងនាម (ខ្មែរ)', '姓名')}
                   </span>
                   <input
                     required
                     type="text"
                     value={regFullName}
                     onChange={(e) => setRegFullName(e.target.value)}
-                    placeholder="ឧ. សុខ ចាន់ថន"
+                    placeholder={pick('e.g. Sok Chanthon', 'ឧ. សុខ ចាន់ថន', '例如 Sok Chanthon')}
                     className="w-full rounded-lg border border-[#DDD0BC] bg-white px-3 py-2 text-sm text-[#2B1512] placeholder:text-[#A39287] focus:border-[#721821] focus:outline-none focus:ring-2 focus:ring-[#721821]/15"
                   />
                 </label>
@@ -330,7 +362,7 @@ export function SignedOutLanding({
                 <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
                   <label className="block">
                     <span className="mb-1 block text-xs font-semibold text-[#3F2A24]">
-                      លេខទូរស័ព្ទ
+                      {pick('Phone Number', 'លេខទូរស័ព្ទ', '手机号')}
                     </span>
                     <input
                       type="tel"
@@ -342,7 +374,7 @@ export function SignedOutLanding({
                   </label>
                   <label className="block">
                     <span className="mb-1 block text-xs font-semibold text-[#3F2A24]">
-                      ពាក្យសម្ងាត់
+                      {pick('Password', 'ពាក្យសម្ងាត់', '密码')}
                     </span>
                     <input
                       required
@@ -350,7 +382,7 @@ export function SignedOutLanding({
                       type="password"
                       value={regPassword}
                       onChange={(e) => setRegPassword(e.target.value)}
-                      placeholder="យ៉ាងតិច 6 តួ"
+                      placeholder={pick('Min. 6 chars', 'យ៉ាងតិច 6 តួ', '至少6位字符')}
                       className="w-full rounded-lg border border-[#DDD0BC] bg-white px-3 py-2 text-sm text-[#2B1512] placeholder:text-[#A39287] focus:border-[#721821] focus:outline-none focus:ring-2 focus:ring-[#721821]/15"
                     />
                   </label>
@@ -365,15 +397,15 @@ export function SignedOutLanding({
                   }`}
                 >
                   <UserPlus className="h-4 w-4" />
-                  <span>ដាក់ស្នើបង្កើតគណនីសិស្ស</span>
+                  <span>{pick('Submit Student Account', 'ដាក់ស្នើបង្កើតគណនីសិស្ស', '提交学生注册')}</span>
                 </button>
               </form>
             )}
 
-            {/* Divider ឬ */}
+            {/* Divider */}
             <div className="flex items-center gap-3 text-xs text-[#9C897E]">
               <span className="h-px flex-1 bg-[#EAE0D2]" />
-              <span>ឬ</span>
+              <span>{pick('or', 'ឬ', '或')}</span>
               <span className="h-px flex-1 bg-[#EAE0D2]" />
             </div>
 
@@ -408,14 +440,18 @@ export function SignedOutLanding({
                   d="M24 48c6.48 0 11.93-2.13 15.89-5.81l-7.73-6c-2.15 1.45-4.92 2.3-8.16 2.3-6.26 0-11.57-4.22-13.47-9.91l-7.98 6.19C6.51 42.62 14.62 48 24 48z"
                 />
               </svg>
-              <span>{isSigningIn ? 'កំពុងភ្ជាប់ Google...' : 'ចូលប្រព័ន្ធដោយគណនី Google'}</span>
+              <span>
+                {isSigningIn
+                  ? pick('Connecting to Google...', 'កំពុងភ្ជាប់ Google...', '正在连接 Google...')
+                  : pick('Sign in with Google', 'ចូលប្រព័ន្ធដោយគណនី Google', '使用 Google 账号登录')}
+              </span>
             </button>
 
             {/* Footer Switch Link */}
             <p className="text-center text-xs text-[#7B685E]">
               {tab === 'login' ? (
                 <>
-                  ជាសិស្សថ្មីមិនទាន់មានគណនី?{' '}
+                  {pick('New student without an account?', 'ជាសិស្សថ្មីមិនទាន់មានគណនី?', '新生还没有账号？')}{' '}
                   <button
                     type="button"
                     onClick={() => {
@@ -424,12 +460,12 @@ export function SignedOutLanding({
                     }}
                     className="font-bold text-[#721821] underline decoration-[#721821]/40 underline-offset-2 hover:decoration-[#721821]"
                   >
-                    បង្កើតគណនីសិស្ស
+                    {pick('Create Student Account', 'បង្កើតគណនីសិស្ស', '注册学生账号')}
                   </button>
                 </>
               ) : (
                 <>
-                  មានគណនីរួចហើយ?{' '}
+                  {pick('Already have an account?', 'មានគណនីរួចហើយ?', '已有账号？')}{' '}
                   <button
                     type="button"
                     onClick={() => {
@@ -438,7 +474,7 @@ export function SignedOutLanding({
                     }}
                     className="font-bold text-[#721821] underline decoration-[#721821]/40 underline-offset-2 hover:decoration-[#721821]"
                   >
-                    ត្រឡប់ទៅចូលប្រព័ន្ធ
+                    {pick('Back to Sign In', 'ត្រឡប់ទៅចូលប្រព័ន្ធ', '返回登录')}
                   </button>
                 </>
               )}
@@ -451,7 +487,7 @@ export function SignedOutLanding({
               className="flex w-full items-center justify-center gap-2 rounded-lg border border-[#E0CAA9] bg-[#FBF7F0] px-4 py-2.5 text-xs sm:text-[13px] font-semibold text-[#721821] hover:bg-[#F4ECE0] transition-colors"
             >
               <Smartphone className="h-4 w-4 shrink-0" />
-              <span>ដំឡើងកម្មវិធីលើអេក្រង់ទូរស័ព្ទ (iOS / Android)</span>
+              <span>{t.actions.installMobile} (iOS / Android)</span>
             </button>
           </div>
         </section>
@@ -467,32 +503,32 @@ export function SignedOutLanding({
           <div className="w-full max-w-md rounded-xl border border-[#E7DAC6] bg-white shadow-xl overflow-hidden">
             <div className="flex items-center justify-between border-b border-[#E7DAC6] bg-[#FAF5EC] px-5 py-4">
               <h3 className="text-sm font-bold text-[#2B1512]">
-                ដំឡើងកម្មវិធីលើអេក្រង់ទូរស័ព្ទ
+                {t.installModal.title}
               </h3>
               <button
                 type="button"
                 onClick={() => setInstallModalOpen(false)}
                 className="text-[#7A6258] hover:text-[#2B1512]"
-                aria-label="Close"
+                aria-label={t.actions.close}
               >
                 <X className="h-4 w-4" />
               </button>
             </div>
             <div className="space-y-4 p-5 text-xs sm:text-sm text-[#4A322A]">
               <div>
-                <p className="font-bold text-[#721821]">iOS (iPhone / iPad - Safari)</p>
+                <p className="font-bold text-[#721821]">{t.installModal.iosTitle}</p>
                 <ol className="mt-1 list-decimal list-inside space-y-1 text-[#6A5248]">
-                  <li>បើកគេហទំព័រនេះតាមកម្មវិធី Safari</li>
-                  <li>ចុចប៊ូតុង Share (រូបសញ្ញាព្រួញឡើងលើ)</li>
-                  <li>ជ្រើសរើស «Add to Home Screen» រួចចុច «Add»</li>
+                  {t.installModal.iosSteps.map((step) => (
+                    <li key={step}>{step}</li>
+                  ))}
                 </ol>
               </div>
               <div>
-                <p className="font-bold text-[#721821]">Android (Chrome)</p>
+                <p className="font-bold text-[#721821]">{t.installModal.androidTitle}</p>
                 <ol className="mt-1 list-decimal list-inside space-y-1 text-[#6A5248]">
-                  <li>បើកគេហទំព័រនេះតាមកម្មវិធី Google Chrome</li>
-                  <li>ចុចម៉ឺនុយ (⋮) នៅជ្រុងខាងស្តាំលើ</li>
-                  <li>ជ្រើសរើស «Add to Home screen» ឬ «Install app»</li>
+                  {t.installModal.androidSteps.map((step) => (
+                    <li key={step}>{step}</li>
+                  ))}
                 </ol>
               </div>
             </div>
@@ -502,7 +538,7 @@ export function SignedOutLanding({
                 onClick={() => setInstallModalOpen(false)}
                 className="rounded-lg bg-[#721821] px-4 py-1.5 text-xs font-semibold text-white hover:bg-[#5B1118]"
               >
-                យល់ព្រម
+                {t.actions.gotIt}
               </button>
             </div>
           </div>

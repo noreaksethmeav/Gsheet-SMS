@@ -8,9 +8,18 @@ import type {
   TrackType,
 } from '../types/school';
 
+import type { AppLang } from '../i18n/translations';
+
 export const SCHOOL_NAME_KM = 'វិទ្យាល័យ សុខអាន ត្រាំខ្នារ';
 export const SCHOOL_NAME_EN = 'Sok An Tram Knar High School';
+export const SCHOOL_NAME_ZH = '森安特朗克纳高中';
 export const SCHOOL_LOGO_URL = `${import.meta.env.BASE_URL}assets/aistudio/image_83da4406.png`;
+
+export function getSchoolName(lang: AppLang): string {
+  if (lang === 'en') return SCHOOL_NAME_EN;
+  if (lang === 'zh') return SCHOOL_NAME_ZH;
+  return SCHOOL_NAME_KM;
+}
 
 export const DATABASE_SPREADSHEET_TITLE = 'SATKHS_School_Database';
 
@@ -42,52 +51,63 @@ export const PERIOD_META: Record<
   A2: { label: 'A2', shift: 'PM', time: '15:00–16:00', order: 7 },
 };
 
-export const TRACK_LABELS: Record<TrackType, { en: string; km: string }> = {
-  general: { en: 'General', km: 'ទូទៅ' },
-  science: { en: 'Science', km: 'វិទ្យាសាស្ត្រ' },
-  social: { en: 'Social', km: 'វិទ្យាសាស្ត្រសង្គម' },
+export const TRACK_LABELS: Record<TrackType, { en: string; km: string; zh: string }> = {
+  general: { en: 'General', km: 'ទូទៅ', zh: '普通班' },
+  science: { en: 'Science', km: 'វិទ្យាសាស្ត្រ', zh: '理科' },
+  social: { en: 'Social', km: 'វិទ្យាសាស្ត្រសង្គម', zh: '文科' },
 };
 
 export const ROLE_LABELS = {
-  SUPER_ADMIN: { en: 'Super Admin', km: 'អ្នកគ្រប់គ្រងជាន់ខ្ពស់' },
-  CO_ADMIN: { en: 'Co-Admin', km: 'អ្នកគ្រប់គ្រងរង' },
-  PRINCIPAL: { en: 'Principal', km: 'នាយកសាលា' },
-  TEACHER: { en: 'Teacher', km: 'គ្រូបង្រៀន' },
-  STUDENT: { en: 'Student', km: 'សិស្ស' },
+  SUPER_ADMIN: { en: 'Super Admin', km: 'អ្នកគ្រប់គ្រងជាន់ខ្ពស់', zh: '超级管理员' },
+  CO_ADMIN: { en: 'Co-Admin', km: 'អ្នកគ្រប់គ្រងរង', zh: '协同管理员' },
+  PRINCIPAL: { en: 'Principal', km: 'នាយកសាលា', zh: '校长' },
+  TEACHER: { en: 'Teacher', km: 'គ្រូបង្រៀន', zh: '教师' },
+  STUDENT: { en: 'Student', km: 'សិស្ស', zh: '学生' },
 } as const;
+
+export function getTrackLabel(track: TrackType, lang: AppLang): string {
+  return TRACK_LABELS[track][lang];
+}
+
+export function getRoleLabel(role: keyof typeof ROLE_LABELS, lang: AppLang): string {
+  return ROLE_LABELS[role][lang];
+}
 
 export interface ExamTermDef {
   id: string;
   labelEn: string;
   labelKm: string;
+  labelZh: string;
   semester: 1 | 2 | 'ANNUAL';
   isAggregate: boolean;
   constituentTerms?: string[];
 }
 
 export const EXAM_TERMS: ExamTermDef[] = [
-  { id: 'nov', labelEn: 'November', labelKm: 'ខែវិច្ឆិកា', semester: 1, isAggregate: false },
-  { id: 'dec', labelEn: 'December', labelKm: 'ខែធ្នូ', semester: 1, isAggregate: false },
-  { id: 'jan', labelEn: 'January', labelKm: 'ខែមករា', semester: 1, isAggregate: false },
-  { id: 'feb', labelEn: 'February', labelKm: 'ខែកុម្ភៈ', semester: 1, isAggregate: false },
-  { id: 's1_exam', labelEn: 'Sem 1 Exam', labelKm: 'ប្រឡងឆមាសទី១', semester: 1, isAggregate: false },
+  { id: 'nov', labelEn: 'November', labelKm: 'ខែវិច្ឆិកា', labelZh: '11月', semester: 1, isAggregate: false },
+  { id: 'dec', labelEn: 'December', labelKm: 'ខែធ្នូ', labelZh: '12月', semester: 1, isAggregate: false },
+  { id: 'jan', labelEn: 'January', labelKm: 'ខែមករា', labelZh: '1月', semester: 1, isAggregate: false },
+  { id: 'feb', labelEn: 'February', labelKm: 'ខែកុម្ភៈ', labelZh: '2月', semester: 1, isAggregate: false },
+  { id: 's1_exam', labelEn: 'Sem 1 Exam', labelKm: 'ប្រឡងឆមាសទី១', labelZh: '第一学期考试', semester: 1, isAggregate: false },
   {
     id: 's1_result',
     labelEn: 'Sem 1 Result',
     labelKm: 'ប្រចាំឆមាសទី១',
+    labelZh: '第一学期总评',
     semester: 1,
     isAggregate: true,
     constituentTerms: ['nov', 'dec', 'jan', 'feb', 's1_exam'],
   },
-  { id: 'apr', labelEn: 'April', labelKm: 'ខែមេសា', semester: 2, isAggregate: false },
-  { id: 'may', labelEn: 'May', labelKm: 'ខែឧសភា', semester: 2, isAggregate: false },
-  { id: 'jun', labelEn: 'June', labelKm: 'ខែមិថុនា', semester: 2, isAggregate: false },
-  { id: 'jul', labelEn: 'July', labelKm: 'ខែកក្កដា', semester: 2, isAggregate: false },
-  { id: 's2_exam', labelEn: 'Sem 2 Exam', labelKm: 'ប្រឡងឆមាសទី២', semester: 2, isAggregate: false },
+  { id: 'apr', labelEn: 'April', labelKm: 'ខែមេសា', labelZh: '4月', semester: 2, isAggregate: false },
+  { id: 'may', labelEn: 'May', labelKm: 'ខែឧសភា', labelZh: '5月', semester: 2, isAggregate: false },
+  { id: 'jun', labelEn: 'June', labelKm: 'ខែមិថុនា', labelZh: '6月', semester: 2, isAggregate: false },
+  { id: 'jul', labelEn: 'July', labelKm: 'ខែកក្កដា', labelZh: '7月', semester: 2, isAggregate: false },
+  { id: 's2_exam', labelEn: 'Sem 2 Exam', labelKm: 'ប្រឡងឆមាសទី២', labelZh: '第二学期考试', semester: 2, isAggregate: false },
   {
     id: 's2_result',
     labelEn: 'Sem 2 Result',
     labelKm: 'ប្រចាំឆមាសទី២',
+    labelZh: '第二学期总评',
     semester: 2,
     isAggregate: true,
     constituentTerms: ['apr', 'may', 'jun', 'jul', 's2_exam'],
@@ -96,11 +116,19 @@ export const EXAM_TERMS: ExamTermDef[] = [
     id: 'annual',
     labelEn: 'Annual Result',
     labelKm: 'ប្រចាំឆ្នាំ',
+    labelZh: '学年总评',
     semester: 'ANNUAL',
     isAggregate: true,
     constituentTerms: ['s1_result', 's2_result'],
   },
 ];
+
+export function getTermLabel(term: ExamTermDef | undefined, lang: AppLang): string {
+  if (!term) return '';
+  if (lang === 'en') return term.labelEn;
+  if (lang === 'zh') return term.labelZh;
+  return term.labelKm;
+}
 
 export const DEFAULT_SUBJECTS: SubjectDef[] = [
   { code: 'khmer', khmerName: 'ភាសាខ្មែរ', englishName: 'Khmer', maxScore: 75, requiresLab: false, group: 'core', isActive: true },
@@ -118,6 +146,98 @@ export const DEFAULT_SUBJECTS: SubjectDef[] = [
   { code: 'pe', khmerName: 'អប់រំកាយ', englishName: 'Physical Ed', maxScore: 50, requiresLab: false, group: 'elective', isActive: true },
   { code: 'agriculture', khmerName: 'កសិកម្ម/សិល្បៈ', englishName: 'Agriculture / Art', maxScore: 50, requiresLab: false, group: 'elective', isActive: true },
 ];
+
+export const KHMER_SUBJECT_SHORT_NAMES: Record<string, string> = {
+  khmer: 'ខ្មែរ',
+  math: 'គណិត',
+  physics: 'រូប',
+  chemistry: 'គីមី',
+  biology: 'ជីវ',
+  earth: 'ផែនដី',
+  history: 'ប្រវត្តិ',
+  geography: 'ភូមិ',
+  morals: 'សីល',
+  economics: 'សេដ្ឋ',
+  english: 'អង់',
+  ict: 'ព័ត៌.',
+  pe: 'កីឡា',
+  agriculture: 'កសិ',
+};
+
+export const ENGLISH_SUBJECT_SHORT_NAMES: Record<string, string> = {
+  khmer: 'Khmer',
+  math: 'Math',
+  physics: 'Phys',
+  chemistry: 'Chem',
+  biology: 'Bio',
+  earth: 'Earth',
+  history: 'Hist',
+  geography: 'Geog',
+  morals: 'Civic',
+  economics: 'Econ',
+  english: 'Eng',
+  ict: 'ICT',
+  pe: 'PE',
+  agriculture: 'Agri',
+};
+
+export const CHINESE_SUBJECT_NAMES: Record<string, string> = {
+  khmer: '高棉语',
+  math: '数学',
+  physics: '物理',
+  chemistry: '化学',
+  biology: '生物',
+  earth: '地球科学',
+  history: '历史',
+  geography: '地理',
+  morals: '道德与公民',
+  economics: '经济学',
+  english: '英语',
+  ict: '信息技术',
+  pe: '体育',
+  agriculture: '农业/艺术',
+};
+
+export const CHINESE_SUBJECT_SHORT_NAMES: Record<string, string> = {
+  khmer: '高棉',
+  math: '数学',
+  physics: '物理',
+  chemistry: '化学',
+  biology: '生物',
+  earth: '地科',
+  history: '历史',
+  geography: '地理',
+  morals: '公民',
+  economics: '经济',
+  english: '英语',
+  ict: '信息',
+  pe: '体育',
+  agriculture: '农艺',
+};
+
+export function getKhmerShortSubjectName(subject: Pick<SubjectDef, 'code' | 'khmerName'>): string {
+  return KHMER_SUBJECT_SHORT_NAMES[subject.code] || subject.khmerName;
+}
+
+export function getLocalizedSubjectName(
+  subject: Pick<SubjectDef, 'code' | 'khmerName' | 'englishName'>,
+  lang: AppLang,
+  short = false
+): string {
+  if (lang === 'en') {
+    return short
+      ? ENGLISH_SUBJECT_SHORT_NAMES[subject.code] || subject.englishName.slice(0, 5)
+      : subject.englishName;
+  }
+  if (lang === 'zh') {
+    return short
+      ? CHINESE_SUBJECT_SHORT_NAMES[subject.code] || CHINESE_SUBJECT_NAMES[subject.code] || subject.englishName
+      : CHINESE_SUBJECT_NAMES[subject.code] || subject.englishName;
+  }
+  return short
+    ? KHMER_SUBJECT_SHORT_NAMES[subject.code] || subject.khmerName
+    : subject.khmerName;
+}
 
 export const SUBJECT_ALIAS_MAP: Record<string, string> = {
   khmer: 'khmer',
@@ -192,15 +312,21 @@ export const MENTION_ORDER: MentionGrade[] = ['A', 'B', 'C', 'D', 'E', 'F'];
 
 export const MENTION_META: Record<
   MentionGrade,
-  { labelKm: string; labelEn: string; textClass: string; bgClass: string; barColor: string }
+  { labelKm: string; labelEn: string; labelZh: string; textClass: string; bgClass: string; barColor: string }
 > = {
-  A: { labelKm: 'ល្អប្រសើរ', labelEn: 'Excellent', textClass: 'text-emerald-700', bgClass: 'bg-emerald-50', barColor: '#059669' },
-  B: { labelKm: 'ល្អណាស់', labelEn: 'Very Good', textClass: 'text-teal-700', bgClass: 'bg-teal-50', barColor: '#0D9488' },
-  C: { labelKm: 'ល្អ', labelEn: 'Good', textClass: 'text-sky-700', bgClass: 'bg-sky-50', barColor: '#0284C7' },
-  D: { labelKm: 'ល្អបង្គួរ', labelEn: 'Fairly Good', textClass: 'text-amber-700', bgClass: 'bg-amber-50', barColor: '#D97706' },
-  E: { labelKm: 'មធ្យម', labelEn: 'Average', textClass: 'text-orange-700', bgClass: 'bg-orange-50', barColor: '#EA580C' },
-  F: { labelKm: 'ធ្លាក់', labelEn: 'Fail', textClass: 'text-rose-700', bgClass: 'bg-rose-50', barColor: '#DC2626' },
+  A: { labelKm: 'ល្អប្រសើរ', labelEn: 'Excellent', labelZh: '优秀', textClass: 'text-emerald-700', bgClass: 'bg-emerald-50', barColor: '#059669' },
+  B: { labelKm: 'ល្អណាស់', labelEn: 'Very Good', labelZh: '良好', textClass: 'text-teal-700', bgClass: 'bg-teal-50', barColor: '#0D9488' },
+  C: { labelKm: 'ល្អ', labelEn: 'Good', labelZh: '中上', textClass: 'text-sky-700', bgClass: 'bg-sky-50', barColor: '#0284C7' },
+  D: { labelKm: 'ល្អបង្គួរ', labelEn: 'Fairly Good', labelZh: '中等', textClass: 'text-amber-700', bgClass: 'bg-amber-50', barColor: '#D97706' },
+  E: { labelKm: 'មធ្យម', labelEn: 'Average', labelZh: '及格', textClass: 'text-orange-700', bgClass: 'bg-orange-50', barColor: '#EA580C' },
+  F: { labelKm: 'ធ្លាក់', labelEn: 'Fail', labelZh: '不及格', textClass: 'text-rose-700', bgClass: 'bg-rose-50', barColor: '#DC2626' },
 };
+
+export function getMentionLabel(grade: MentionGrade, lang: AppLang): string {
+  if (lang === 'en') return MENTION_META[grade].labelEn;
+  if (lang === 'zh') return MENTION_META[grade].labelZh;
+  return MENTION_META[grade].labelKm;
+}
 
 /** Official MoEYS 50-point scale mention evaluation */
 export function getMoeysMentionFrom50(avg50: number): MentionGrade {

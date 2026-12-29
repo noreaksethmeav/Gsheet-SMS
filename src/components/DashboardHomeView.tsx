@@ -35,9 +35,14 @@ import {
   SCHOOL_NAME_EN,
   SCHOOL_NAME_KM,
   SHEET_TABS,
-  TRACK_LABELS,
+  getLocalizedSubjectName,
+  getMentionLabel,
   getMoeysMentionFrom50,
+  getSchoolName,
+  getTermLabel,
+  getTrackLabel,
 } from '../constants/moeys';
+import { useLanguage } from '../i18n/LanguageContext';
 import { DEFAULT_EXAM_FILTERS, computeCohortAnalytics } from '../utils/analytics';
 import { resolveScoreInputScope } from '../utils/teacherSync';
 import { runFeasibilityAudit } from '../utils/timetableSolver';
@@ -54,7 +59,8 @@ type SecondaryChartMode = 'enrollment' | 'classes';
 function getHeatmapTone(
   row: ClassBreakdownRow | undefined,
   metric: MapMetric,
-  maxStudents: number
+  maxStudents: number,
+  noScoresLabel = 'No scores'
 ): { bg: string; border: string; text: string; label: string } {
   if (!row) {
     return {
@@ -83,7 +89,7 @@ function getHeatmapTone(
       bg: '#F3EFEA',
       border: '#DED5CA',
       text: '#6E6259',
-      label: 'No scores',
+      label: noScoresLabel,
     };
   }
 
@@ -131,6 +137,7 @@ export function DashboardHomeView({
   onNavigate: (key: string) => void;
   onOpenReconcile: () => void;
 }) {
+  const { lang, t, pick } = useLanguage();
   const isTeacherView = isTeacherPhoneSession || activeRole === 'TEACHER';
 
   const currentTeacher = isTeacherView
@@ -262,24 +269,24 @@ export function DashboardHomeView({
     return [
       {
         id: 'north_junior',
-        titleKm: 'អគារខាងជើង · North Wing',
-        subtitle: 'Lower Secondary · Grades 7–8',
+        title: pick('North Wing', 'អគារខាងជើង', '北翼教学楼'),
+        subtitle: pick('Lower Secondary · Grades 7–8', 'មធ្យមសិក្សាបឋមភូមិ · ថ្នាក់ទី ៧–៨', '初中 · 7–8年级'),
         classes: byGrade([7, 8]),
       },
       {
         id: 'east_mid',
-        titleKm: 'អគារខាងកើត · East Wing',
-        subtitle: 'Grade 9 & Grade 10 General',
+        title: pick('East Wing', 'អគារខាងកើត', '东翼教学楼'),
+        subtitle: pick('Grade 9 & Grade 10 General', 'ថ្នាក់ទី ៩ និងទី ១០ ទូទៅ', '9年级与10年级通识'),
         classes: byGrade([9, 10]),
       },
       {
         id: 'west_senior',
-        titleKm: 'អគារខាងលិច · West Wing',
-        subtitle: 'Upper Secondary · Grades 11–12',
+        title: pick('West Wing', 'អគារខាងលិច', '西翼教学楼'),
+        subtitle: pick('Upper Secondary · Grades 11–12', 'មធ្យមសិក្សាទុតិយភូមិ · ថ្នាក់ទី ១១–១២', '高中 · 11–12年级'),
         classes: byGrade([11, 12]),
       },
     ].filter((z) => z.classes.length > 0);
-  }, [authorizedClasses]);
+  }, [authorizedClasses, lang]);
 
   const activeZoneClass = useMemo(() => {
     if (selectedClassCode) {
@@ -323,15 +330,15 @@ export function DashboardHomeView({
           const max = s.subject.maxScore || 50;
           const avg50 = Math.min(50, Math.round(((s.meanScore ?? 0) / max) * 500) / 10);
           return {
-            subject: s.subject.englishName.replace(' / Computer', '').replace(' / Art', ''),
-            khmer: s.subject.khmerName,
+            subject: getLocalizedSubjectName(s.subject, lang, true),
+            fullName: getLocalizedSubjectName(s.subject, lang, false),
             avg50,
             passRate: Number(s.passRate.toFixed(1)),
             evaluated: s.evaluated,
           };
         })
         .sort((a, b) => b.avg50 - a.avg50),
-    [cohort.subjectAFSummaries]
+    [cohort.subjectAFSummaries, lang]
   );
 
   // Enrollment by grade (Male vs Female stacked)
@@ -405,16 +412,18 @@ export function DashboardHomeView({
   const cohortMention =
     cohort.kpis.cohortAverage !== null ? getMoeysMentionFrom50(cohort.kpis.cohortAverage) : null;
 
+  const activeTermLabel = activeTermMeta ? getTermLabel(activeTermMeta, lang) : effectiveTermId;
+
   const quickActions = [
-    { key: 'score_input', titleKm: 'បញ្ចូលពិន្ទុ', titleEn: 'Score Input', icon: FileEdit },
-    { key: 'ranking_report', titleKm: 'របាយការណ៍ចំណាត់ថ្នាក់', titleEn: 'Ranking Report', icon: BarChart3 },
+    { key: 'score_input', label: t.menu.score_input, icon: FileEdit },
+    { key: 'ranking_report', label: t.menu.ranking_report, icon: BarChart3 },
     ...(activeRole === 'SUPER_ADMIN'
-      ? [{ key: 'student_cards', titleKm: 'បណ្ណសម្គាល់ខ្លួនសិស្ស', titleEn: 'Student ID Cards', icon: IdCard }]
+      ? [{ key: 'student_cards', label: t.menu.student_cards, icon: IdCard }]
       : []),
-    { key: 'attendance', titleKm: 'វត្តមានប្រចាំថ្ងៃ', titleEn: 'Daily Attendance', icon: ClipboardCheck },
-    { key: 'auto_timetable', titleKm: 'កាលវិភាគសិក្សា', titleEn: 'Auto-Timetable', icon: CalendarClock },
+    { key: 'attendance', label: t.menu.attendance, icon: ClipboardCheck },
+    { key: 'auto_timetable', label: t.menu.auto_timetable, icon: CalendarClock },
     ...(!isTeacherPhoneSession
-      ? [{ key: 'database_manager', titleKm: 'មូលដ្ឋានទិន្នន័យ Sheet', titleEn: 'Sheet Database', icon: Database }]
+      ? [{ key: 'database_manager', label: t.menu.database_manager, icon: Database }]
       : []),
   ];
 
@@ -423,20 +432,26 @@ export function DashboardHomeView({
       {/* Header & Interactive Report Controls */}
       <div className="flex flex-wrap items-end justify-between gap-4 border-b border-[#E7DAC6] pb-4">
         <div className="min-w-0">
-          <p className="text-xs font-semibold text-[#721821]">{SCHOOL_NAME_KM}</p>
+          <p className="text-xs font-semibold text-[#721821]">{getSchoolName(lang)}</p>
           <h1 className="mt-0.5 text-2xl font-bold tracking-tight text-slate-900">
-            {isTeacherView ? 'ទំព័រដើម · Teacher Reports' : 'ទំព័រដើម · School Reports Overview'}
+            {isTeacherView
+              ? pick('Teacher Reports Overview', 'ទំព័រដើម · របាយការណ៍គ្រូបង្រៀន', '教师报告总览')
+              : pick('School Reports Overview', 'ទំព័រដើម · ទិដ្ឋភាពទូទៅសាលា', '学校数据总览')}
           </h1>
           <div className="mt-1 flex flex-wrap items-center gap-x-2 gap-y-0.5 text-xs text-slate-600">
-            <span>{SCHOOL_NAME_EN}</span>
+            <span>{lang === 'en' ? SCHOOL_NAME_KM : SCHOOL_NAME_EN}</span>
             <span aria-hidden="true">·</span>
-            <span className="font-mono tabular-nums">Year {effectiveYear}</span>
+            <span className="font-mono tabular-nums">
+              {pick(`Year ${effectiveYear}`, `ឆ្នាំ ${effectiveYear}`, `${effectiveYear} 学年`)}
+            </span>
             <span aria-hidden="true">·</span>
-            <span>{activeTermMeta?.labelEn ?? effectiveTermId}</span>
+            <span>{activeTermLabel}</span>
             {!isTeacherPhoneSession && (
               <>
                 <span aria-hidden="true">·</span>
-                <span>{SHEET_TABS.length} Sheet tabs</span>
+                <span>
+                  {pick(`${SHEET_TABS.length} Sheet tabs`, `${SHEET_TABS.length} ផ្ទាំង Sheet`, `${SHEET_TABS.length} 个工作表`)}
+                </span>
               </>
             )}
           </div>
@@ -444,24 +459,24 @@ export function DashboardHomeView({
 
         <div className="flex flex-wrap items-center gap-2">
           <div className="inline-flex items-center gap-1 rounded-lg bg-[#EFE7DA] p-1">
-            {availableTerms.slice(0, 4).map((t) => (
+            {availableTerms.slice(0, 4).map((tItem) => (
               <button
-                key={t.id}
+                key={tItem.id}
                 type="button"
-                onClick={() => setSelectedTermId(t.id)}
+                onClick={() => setSelectedTermId(tItem.id)}
                 className={`rounded-md px-2.5 py-1.5 text-xs font-medium transition-colors whitespace-nowrap shrink-0 ${
-                  effectiveTermId === t.id
+                  effectiveTermId === tItem.id
                     ? 'bg-white text-[#59131A] shadow-sm'
                     : 'text-[#6A5248] hover:text-[#2B1512]'
                 }`}
               >
-                {t.labelEn}
+                {getTermLabel(tItem, lang)}
               </button>
             ))}
           </div>
 
           <select
-            aria-label="Filter by grade"
+            aria-label={pick('Filter by grade', 'ច្រោះតាមកម្រិតថ្នាក់', '按年级筛选')}
             value={String(gradeFilter)}
             onChange={(e) => {
               const v = e.target.value;
@@ -470,10 +485,10 @@ export function DashboardHomeView({
             }}
             className="rounded-lg border border-[#DFCEB8] bg-white px-3 py-1.5 text-xs font-medium text-slate-900 focus:border-[#721821] focus:outline-none"
           >
-            <option value="ALL">All Grades (7–12)</option>
+            <option value="ALL">{pick('All Grades (7–12)', 'គ្រប់កម្រិត (៧–១២)', '全部年级 (7–12)')}</option>
             {[7, 8, 9, 10, 11, 12].map((g) => (
               <option key={g} value={String(g)}>
-                Grade {g}
+                {pick(`Grade ${g}`, `ថ្នាក់ទី ${g}`, `${g}年级`)}
               </option>
             ))}
           </select>
@@ -485,7 +500,7 @@ export function DashboardHomeView({
               className="inline-flex items-center gap-1.5 rounded-lg border border-[#DFCEB8] bg-white px-3 py-1.5 text-xs font-medium text-slate-700 hover:bg-[#FAF5EC] whitespace-nowrap shrink-0"
             >
               <Lock className="h-3.5 w-3.5" />
-              Locks: {db.config.lockedTerms.length}
+              {pick(`Locks: ${db.config.lockedTerms.length}`, `ចាក់សោ៖ ${db.config.lockedTerms.length}`, `已锁定：${db.config.lockedTerms.length}`)}
             </button>
           )}
         </div>
@@ -511,7 +526,9 @@ export function DashboardHomeView({
               </div>
             </div>
             <span className="text-xs font-semibold text-emerald-700">
-              {currentTeacher.status === 'active' ? 'Active · កំពុងបង្រៀន' : 'Inactive'}
+              {currentTeacher.status === 'active'
+                ? pick('Active', 'កំពុងបង្រៀន', '在职')
+                : pick('Inactive', 'អសកម្ម', '离职')}
             </span>
           </div>
         </section>
@@ -521,48 +538,56 @@ export function DashboardHomeView({
       <section className="grid grid-cols-2 gap-3 lg:grid-cols-4">
         <div className="rounded-xl border border-[#E7DAC6] bg-white p-4">
           <p className="text-xs font-medium text-slate-500">
-            {isTeacherView ? 'My Students · សិស្សក្នុងថ្នាក់' : 'Active Students · សិស្សសរុប'}
+            {isTeacherView
+              ? pick('My Students', 'សិស្សក្នុងថ្នាក់', '我的学生')
+              : pick('Active Students', 'សិស្សសរុប', '在读学生')}
           </p>
           <p className="mt-2 font-mono text-2xl font-bold tabular-nums text-slate-900">
             {(gradeFilter === 'ALL' ? activeStudentsCount : cohort.kpis.totalStudents).toLocaleString()}
           </p>
           <p className="mt-1 font-mono text-xs tabular-nums text-slate-500">
             {gradeFilter === 'ALL'
-              ? `${activeFemalesCount.toLocaleString()} female · ${
+              ? `${activeFemalesCount.toLocaleString()} ${t.status.female} · ${
                   activeStudentsCount
                     ? ((activeFemalesCount / activeStudentsCount) * 100).toFixed(1)
                     : '0.0'
                 }%`
-              : `${cohort.kpis.femalesTotal} female · Grade ${gradeFilter}`}
+              : `${cohort.kpis.femalesTotal} ${t.status.female} · ${pick(`Grade ${gradeFilter}`, `ថ្នាក់ទី ${gradeFilter}`, `${gradeFilter}年级`)}`}
           </p>
         </div>
 
         <div className="rounded-xl border border-[#E7DAC6] bg-white p-4">
-          <p className="text-xs font-medium text-slate-500">Pass Rate · អត្រាជាប់</p>
+          <p className="text-xs font-medium text-slate-500">
+            {pick('Pass Rate', 'អត្រាជាប់', '及格率')}
+          </p>
           <p className="mt-2 font-mono text-2xl font-bold tabular-nums text-emerald-700">
             {cohort.kpis.evaluated > 0 ? `${cohort.kpis.passRate.toFixed(1)}%` : '—'}
           </p>
           <p className="mt-1 font-mono text-xs tabular-nums text-slate-500">
-            {cohort.kpis.passed.toLocaleString()} passed · {cohort.kpis.failed.toLocaleString()} failed
+            {cohort.kpis.passed.toLocaleString()} {t.status.pass} · {cohort.kpis.failed.toLocaleString()} {t.status.fail}
           </p>
         </div>
 
         <div className="rounded-xl border border-[#E7DAC6] bg-white p-4">
-          <p className="text-xs font-medium text-slate-500">Cohort Average · មធ្យមភាគ</p>
+          <p className="text-xs font-medium text-slate-500">
+            {pick('Cohort Average', 'មធ្យមភាគ', '总体平均分')}
+          </p>
           <p className="mt-2 font-mono text-2xl font-bold tabular-nums text-[#59131A]">
             {cohort.kpis.cohortAverage !== null ? cohort.kpis.cohortAverage.toFixed(2) : '—'}
             <span className="ml-1 text-xs font-normal text-slate-400">/ 50</span>
           </p>
           <p className="mt-1 text-xs text-slate-500">
             {cohortMention
-              ? `Mention ${cohortMention} · ${MENTION_META[cohortMention].labelKm}`
-              : 'No evaluated scores'}
+              ? `${pick('Mention', 'និទ្ទេស', '等级')} ${cohortMention} · ${getMentionLabel(cohortMention, lang)}`
+              : pick('No evaluated scores', 'មិនទាន់មានពិន្ទុ', '暂无评定成绩')}
           </p>
         </div>
 
         <div className="rounded-xl border border-[#E7DAC6] bg-white p-4">
           <p className="text-xs font-medium text-slate-500">
-            {cohort.kpis.highestScore !== null ? 'Top Average · ពិន្ទុខ្ពស់បំផុត' : 'Records · ទិន្នន័យ'}
+            {cohort.kpis.highestScore !== null
+              ? pick('Top Average', 'ពិន្ទុខ្ពស់បំផុត', '最高平均分')
+              : pick('Records', 'ទិន្នន័យ', '记录数')}
           </p>
           <p className="mt-2 font-mono text-2xl font-bold tabular-nums text-slate-900">
             {cohort.kpis.highestScore !== null
@@ -572,7 +597,7 @@ export function DashboardHomeView({
           <p className="mt-1 truncate text-xs text-slate-500">
             {cohort.kpis.highestScore !== null
               ? cohort.kpis.topStudentName
-              : `Attendance today: ${todayPresent}/${todayAttendance.length}`}
+              : `${pick('Attendance today:', 'វត្តមានថ្ងៃនេះ៖', '今日出勤：')} ${todayPresent}/${todayAttendance.length}`}
           </p>
         </div>
       </section>
@@ -585,18 +610,22 @@ export function DashboardHomeView({
             <div>
               <h2 className="flex items-center gap-1.5 text-sm font-bold text-slate-900">
                 <MapPin className="h-4 w-4 text-[#721821]" />
-                Campus Zone Performance Map · ផែនទីលទ្ធផលតាមអគារ
+                {pick('Campus Zone Performance Map', 'ផែនទីលទ្ធផលតាមអគារ', '校园各区表现地图')}
               </h2>
               <p className="mt-0.5 text-xs text-slate-500">
-                Spatial view of {authorizedClasses.length} class rooms grouped by school wing. Click any room to inspect details.
+                {pick(
+                  `Spatial view of ${authorizedClasses.length} classrooms grouped by school wing. Click any room to inspect details.`,
+                  `ទិដ្ឋភាពថ្នាក់រៀន ${authorizedClasses.length} បែងចែកតាមអគារ។ ចុចលើថ្នាក់ណាមួយដើម្បីមើលព័ត៌មាន។`,
+                  `按教学楼分组展示 ${authorizedClasses.length} 个班级，点击任意教室查看详情。`
+                )}
               </p>
             </div>
             <div className="inline-flex items-center gap-1 rounded-lg bg-[#EFE7DA] p-1">
               {(
                 [
-                  { id: 'passRate', label: 'Pass %' },
-                  { id: 'avgScore', label: 'Avg /50' },
-                  { id: 'students', label: 'Students' },
+                  { id: 'passRate', label: pick('Pass %', 'ជាប់ %', '及格率') },
+                  { id: 'avgScore', label: pick('Avg /50', 'ម.ភាគ /50', '均分 /50') },
+                  { id: 'students', label: pick('Students', 'សិស្ស', '人数') },
                 ] as const
               ).map((opt) => (
                 <button
@@ -620,7 +649,7 @@ export function DashboardHomeView({
             {/* Courtyard Legend Row */}
             <div className="flex flex-wrap items-center justify-between gap-2 text-[11px] text-slate-600">
               <span className="font-medium text-[#59131A]">
-                {activeTermMeta?.labelEn ?? effectiveTermId} · Year {effectiveYear}
+                {activeTermLabel} · {pick(`Year ${effectiveYear}`, `ឆ្នាំ ${effectiveYear}`, `${effectiveYear} 学年`)}
               </span>
               <div className="flex flex-wrap items-center gap-3 font-mono">
                 {mapMetric === 'students' ? (
@@ -655,7 +684,7 @@ export function DashboardHomeView({
                     </span>
                     <span className="inline-flex items-center gap-1">
                       <span className="h-2.5 w-2.5 rounded-sm bg-[#F3EFEA] border border-[#DED5CA]" />
-                      No data
+                      {pick('No data', 'គ្មានទិន្នន័យ', '无数据')}
                     </span>
                   </>
                 )}
@@ -664,20 +693,20 @@ export function DashboardHomeView({
 
             {campusZones.length === 0 ? (
               <div className="py-10 text-center text-sm text-slate-500">
-                No active class sections available yet.
+                {pick('No active class sections available yet.', 'មិនទាន់មានថ្នាក់រៀនសកម្មទេ។', '暂无可用班级。')}
               </div>
             ) : (
               <div className="space-y-3.5">
                 {campusZones.map((zone) => (
                   <div key={zone.id} className="space-y-1.5">
                     <div className="flex items-baseline justify-between gap-2 text-xs">
-                      <span className="font-semibold text-slate-800">{zone.titleKm}</span>
+                      <span className="font-semibold text-slate-800">{zone.title}</span>
                       <span className="text-slate-500">{zone.subtitle}</span>
                     </div>
                     <div className="grid grid-cols-3 gap-1.5 sm:grid-cols-5 md:grid-cols-7">
                       {zone.classes.map((cls) => {
                         const row = breakdownByCode.get(cls.classCode);
-                        const tone = getHeatmapTone(row, mapMetric, maxClassStudents);
+                        const tone = getHeatmapTone(row, mapMetric, maxClassStudents, t.status.noScore);
                         const isSelected = activeZoneClass?.classCode === cls.classCode;
                         const dimmed = gradeFilter !== 'ALL' && cls.grade !== gradeFilter;
                         return (
@@ -693,7 +722,7 @@ export function DashboardHomeView({
                             className={`rounded-md border px-2 py-2 text-left transition-transform duration-150 hover:-translate-y-0.5 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#721821] ${
                               isSelected ? 'ring-2 ring-slate-900 ring-offset-1' : ''
                             } ${dimmed ? 'opacity-40' : 'opacity-100'}`}
-                            title={`${cls.classCode} (${TRACK_LABELS[cls.track].en}) · ${tone.label}`}
+                            title={`${cls.classCode} (${getTrackLabel(cls.track, lang)}) · ${tone.label}`}
                           >
                             <div className="truncate font-mono text-[11px] font-bold leading-tight">
                               {cls.classCode}
@@ -717,30 +746,32 @@ export function DashboardHomeView({
                   <div className="flex flex-wrap items-center gap-x-2 text-slate-900">
                     <span className="font-mono text-sm font-bold">{activeZoneClass.classCode}</span>
                     <span aria-hidden="true" className="text-slate-300">·</span>
-                    <span>Grade {activeZoneClass.schoolClass.grade}</span>
+                    <span>{pick(`Grade ${activeZoneClass.schoolClass.grade}`, `ថ្នាក់ទី ${activeZoneClass.schoolClass.grade}`, `${activeZoneClass.schoolClass.grade}年级`)}</span>
                     <span aria-hidden="true" className="text-slate-300">·</span>
-                    <span>{TRACK_LABELS[activeZoneClass.track].en}</span>
+                    <span>{getTrackLabel(activeZoneClass.track, lang)}</span>
                     {activeZoneHomeroom && (
                       <>
                         <span aria-hidden="true" className="text-slate-300">·</span>
                         <span className="text-slate-600">
-                          Homeroom: {activeZoneHomeroom.fullName || activeZoneHomeroom.khmerName}
+                          {pick('Homeroom:', 'គ្រូបន្ទុកថ្នាក់៖', '班主任：')} {activeZoneHomeroom.fullName || activeZoneHomeroom.khmerName}
                         </span>
                       </>
                     )}
                   </div>
                   <div className="flex flex-wrap items-center gap-x-2 font-mono tabular-nums text-slate-600">
-                    <span>{activeZoneClass.totalStudents} students ({activeZoneClass.females} F)</span>
+                    <span>
+                      {activeZoneClass.totalStudents} {pick('students', 'នាក់', '人')} ({activeZoneClass.females} {t.status.femaleShort})
+                    </span>
                     <span aria-hidden="true" className="text-slate-300">·</span>
                     <span>
-                      Pass:{' '}
+                      {pick('Pass:', 'ជាប់៖', '及格：')}{' '}
                       {activeZoneClass.evaluated > 0
                         ? `${activeZoneClass.passRate.toFixed(1)}%`
                         : '—'}
                     </span>
                     <span aria-hidden="true" className="text-slate-300">·</span>
                     <span>
-                      Avg:{' '}
+                      {pick('Avg:', 'ម.ភាគ៖', '平均：')}{' '}
                       {activeZoneClass.avgScore !== null
                         ? `${activeZoneClass.avgScore.toFixed(2)}/50`
                         : '—'}
@@ -749,7 +780,7 @@ export function DashboardHomeView({
                       <>
                         <span aria-hidden="true" className="text-slate-300">·</span>
                         <span className="font-sans text-slate-700">
-                          Top: {activeZoneClass.topStudentName}
+                          {pick('Top:', 'លេខ១៖', '第一：')} {activeZoneClass.topStudentName}
                         </span>
                       </>
                     )}
@@ -760,7 +791,7 @@ export function DashboardHomeView({
                   onClick={() => onNavigate('ranking_report')}
                   className="inline-flex items-center gap-1 rounded-lg bg-[#721821] px-3 py-1.5 text-xs font-semibold text-white hover:bg-[#5B1118] whitespace-nowrap shrink-0"
                 >
-                  Full Report
+                  {pick('Full Report', 'របាយការណ៍ពេញ', '完整报告')}
                   <ArrowRight className="h-3.5 w-3.5" />
                 </button>
               </div>
@@ -773,10 +804,10 @@ export function DashboardHomeView({
           <div className="flex items-start justify-between gap-2">
             <div>
               <h2 className="text-sm font-bold text-slate-900">
-                Grade Mention Distribution (A–F) · និទ្ទេស
+                {pick('Grade Mention Distribution (A–F)', 'ការបែងចែកនិទ្ទេស (A–F)', '成绩等级分布 (A–F)')}
               </h2>
               <p className="mt-0.5 text-xs text-slate-500">
-                Official MoEYS 50-point scale across evaluated students
+                {pick('Official MoEYS 50-point scale across evaluated students', 'មាត្រដ្ឋានផ្លូវការ MoEYS ៥០ ពិន្ទុ', '基于 MoEYS 官方 50 分制标准')}
               </p>
             </div>
             <button
@@ -784,17 +815,25 @@ export function DashboardHomeView({
               onClick={() => onNavigate('summary_af')}
               className="text-xs font-semibold text-[#721821] hover:underline whitespace-nowrap shrink-0"
             >
-              Details
+              {pick('Details', 'លម្អិត', '详情')}
             </button>
           </div>
 
           {mentionPieData.length === 0 ? (
             <div className="flex flex-1 flex-col items-center justify-center rounded-lg border border-dashed border-[#DFCEB8] bg-[#FBF8F3] py-12 px-4 text-center">
               <p className="text-sm font-medium text-slate-700">
-                No evaluated scores for {activeTermMeta?.labelEn ?? effectiveTermId}
+                {pick(
+                  `No evaluated scores for ${activeTermLabel}`,
+                  `មិនទាន់មានពិន្ទុសម្រាប់ ${activeTermLabel} ទេ`,
+                  `${activeTermLabel} 暂无已评定成绩`
+                )}
               </p>
               <p className="mt-1 text-xs text-slate-500">
-                Choose another term above or enter scores to populate this chart.
+                {pick(
+                  'Choose another term above or enter scores to populate this chart.',
+                  'ជ្រើសរើសខែផ្សេងខាងលើ ឬបញ្ចូលពិន្ទុដើម្បីបង្ហាញក្រាហ្វនេះ។',
+                  '请在上方选择其他学期或录入成绩。'
+                )}
               </p>
             </div>
           ) : (
@@ -834,7 +873,9 @@ export function DashboardHomeView({
                   <span className="font-mono text-2xl font-bold tabular-nums text-slate-900">
                     {cohort.overallAFSummary.evaluated.toLocaleString()}
                   </span>
-                  <span className="text-[11px] text-slate-500">Evaluated</span>
+                  <span className="text-[11px] text-slate-500">
+                    {pick('Evaluated', 'បានវាយតម្លៃ', '已评定')}
+                  </span>
                 </div>
               </div>
 
@@ -853,11 +894,11 @@ export function DashboardHomeView({
                           style={{ backgroundColor: MENTION_META[m].barColor }}
                         />
                         <span className="font-mono font-bold text-slate-900">{m}</span>
-                        <span className="truncate text-slate-600">{MENTION_META[m].labelKm}</span>
+                        <span className="truncate text-slate-600">{getMentionLabel(m, lang)}</span>
                       </div>
                       <div className="font-mono tabular-nums text-right shrink-0">
                         <span className="font-semibold text-slate-900">{pair.total}</span>
-                        <span className="ml-1 text-slate-400">({pair.female}F · {pct}%)</span>
+                        <span className="ml-1 text-slate-400">({pair.female}{t.status.femaleShort} · {pct}%)</span>
                       </div>
                     </div>
                   );
@@ -874,15 +915,19 @@ export function DashboardHomeView({
         <section className="rounded-xl border border-[#E7DAC6] bg-white p-5 space-y-3">
           <div>
             <h2 className="text-sm font-bold text-slate-900">
-              Subject Performance (Normalized / 50) · លទ្ធផលតាមមុខវិជ្ជា
+              {pick('Subject Performance (Normalized / 50)', 'លទ្ធផលតាមមុខវិជ្ជា (/ 50)', '各科表现 (折合 50 分)')}
             </h2>
             <p className="mt-0.5 text-xs text-slate-500">
-              Mean score scaled to 50 points · dashed line marks pass threshold (25.0)
+              {pick(
+                'Mean score scaled to 50 points · dashed line marks pass threshold (25.0)',
+                'មធ្យមភាគលើ ៥០ ពិន្ទុ · បន្ទាត់ដាច់បង្ហាញកម្រិតជាប់ (25.0)',
+                '均分折合 50 分制 · 虚线为及格线 (25.0)'
+              )}
             </p>
           </div>
           {subjectChartData.length === 0 ? (
             <div className="flex h-[270px] items-center justify-center rounded-lg border border-dashed border-[#DFCEB8] bg-[#FBF8F3] text-sm text-slate-500">
-              No subject scores available for this filter.
+              {pick('No subject scores available for this filter.', 'គ្មានពិន្ទុមុខវិជ្ជាសម្រាប់តម្រងនេះទេ។', '该筛选条件下暂无科目成绩。')}
             </div>
           ) : (
             <div className="h-[290px] w-full">
@@ -938,13 +983,17 @@ export function DashboardHomeView({
             <div>
               <h2 className="text-sm font-bold text-slate-900">
                 {secondaryChartMode === 'enrollment'
-                  ? 'Enrollment by Grade (Male & Female) · ស្ថិតិសិស្ស'
-                  : 'Top Class Averages (/ 50) · ថ្នាក់លេចធ្លោ'}
+                  ? pick('Enrollment by Grade (Male & Female)', 'ស្ថិតិសិស្សតាមកម្រិតថ្នាក់', '各年级男女生人数统计')
+                  : pick('Top Class Averages (/ 50)', 'មធ្យមភាគថ្នាក់លេចធ្លោ (/ 50)', '班级平均分排行 (/ 50)')}
               </h2>
               <p className="mt-0.5 text-xs text-slate-500">
                 {secondaryChartMode === 'enrollment'
-                  ? 'Active student distribution across Grades 7–12'
-                  : `Top ${classAvgChartData.length} evaluated sections in ${activeTermMeta?.labelEn ?? effectiveTermId}`}
+                  ? pick('Active student distribution across Grades 7–12', 'ការបែងចែកសិស្សសកម្មថ្នាក់ទី ៧–១២', '7–12 年级在读学生分布')
+                  : pick(
+                      `Top ${classAvgChartData.length} evaluated sections in ${activeTermLabel}`,
+                      `ថ្នាក់លេចធ្លោ ${classAvgChartData.length} ក្នុង ${activeTermLabel}`,
+                      `${activeTermLabel} 前 ${classAvgChartData.length} 个已评定班级`
+                    )}
               </p>
             </div>
             <div className="inline-flex items-center gap-1 rounded-lg bg-[#EFE7DA] p-1">
@@ -957,7 +1006,7 @@ export function DashboardHomeView({
                     : 'text-[#6A5248] hover:text-[#2B1512]'
                 }`}
               >
-                Grades M/F
+                {pick('Grades M/F', 'កម្រិត ប្រុស/ស្រី', '年级男女')}
               </button>
               <button
                 type="button"
@@ -968,7 +1017,7 @@ export function DashboardHomeView({
                     : 'text-[#6A5248] hover:text-[#2B1512]'
                 }`}
               >
-                Classes
+                {pick('Classes', 'ថ្នាក់រៀន', '班级')}
               </button>
             </div>
           </div>
@@ -977,7 +1026,7 @@ export function DashboardHomeView({
             {secondaryChartMode === 'enrollment' ? (
               enrollmentByGradeData.length === 0 ? (
                 <div className="flex h-full items-center justify-center rounded-lg border border-dashed border-[#DFCEB8] bg-[#FBF8F3] text-sm text-slate-500">
-                  No enrolled students yet.
+                  {pick('No enrolled students yet.', 'មិនទាន់មានសិស្សចុះឈ្មោះទេ។', '暂无注册学生。')}
                 </div>
               ) : (
                 <ResponsiveContainer width="100%" height="100%">
@@ -993,14 +1042,14 @@ export function DashboardHomeView({
                       }}
                     />
                     <Legend wrapperStyle={{ fontSize: '12px' }} />
-                    <Bar dataKey="male" name="Male (ប្រុស)" stackId="a" fill="#59131A" radius={[0, 0, 0, 0]} maxBarSize={42} />
-                    <Bar dataKey="female" name="Female (ស្រី)" stackId="a" fill="#C89448" radius={[4, 4, 0, 0]} maxBarSize={42} />
+                    <Bar dataKey="male" name={t.status.male} stackId="a" fill="#59131A" radius={[0, 0, 0, 0]} maxBarSize={42} />
+                    <Bar dataKey="female" name={t.status.female} stackId="a" fill="#C89448" radius={[4, 4, 0, 0]} maxBarSize={42} />
                   </BarChart>
                 </ResponsiveContainer>
               )
             ) : classAvgChartData.length === 0 ? (
               <div className="flex h-full items-center justify-center rounded-lg border border-dashed border-[#DFCEB8] bg-[#FBF8F3] text-sm text-slate-500">
-                No evaluated classes for this term.
+                {pick('No evaluated classes for this term.', 'មិនទាន់មានថ្នាក់ដែលមានពិន្ទុសម្រាប់ខែនេះទេ។', '该期间暂无已评定班级。')}
               </div>
             ) : (
               <ResponsiveContainer width="100%" height="100%">
@@ -1039,30 +1088,34 @@ export function DashboardHomeView({
           <div className="flex items-center justify-between gap-2 border-b border-[#EFE7DA] px-5 py-3.5">
             <h2 className="flex items-center gap-1.5 text-sm font-bold text-slate-900">
               <Award className="h-4 w-4 text-[#C89448]" />
-              Honor Roll Top 5 · សិស្សឆ្នើមប្រចាំ{activeTermMeta?.labelKm ?? effectiveTermId}
+              {pick(
+                `Honor Roll Top 5 · ${activeTermLabel}`,
+                `តារាងកិត្តិយស ៥ នាក់ដំបូង · ${activeTermLabel}`,
+                `前 5 名光荣榜 · ${activeTermLabel}`
+              )}
             </h2>
             <button
               type="button"
               onClick={() => onNavigate('ranking_report')}
               className="text-xs font-semibold text-[#721821] hover:underline whitespace-nowrap"
             >
-              View Ranking
+              {pick('View Ranking', 'មើលចំណាត់ថ្នាក់', '查看排名')}
             </button>
           </div>
           {honorRoll.length === 0 ? (
             <div className="px-5 py-10 text-center text-sm text-slate-500">
-              No ranked students for this term yet.
+              {pick('No ranked students for this term yet.', 'មិនទាន់មានសិស្សមានចំណាត់ថ្នាក់ទេ។', '该期间暂无已排名学生。')}
             </div>
           ) : (
             <div className="overflow-x-auto">
               <table className="w-full border-collapse text-left text-sm">
                 <thead>
                   <tr className="border-b border-[#EFE7DA] bg-[#FAF7F2] text-xs font-semibold text-slate-600">
-                    <th className="px-4 py-2.5 w-14">Rank</th>
-                    <th className="px-4 py-2.5">Student</th>
-                    <th className="px-4 py-2.5">Class</th>
-                    <th className="px-4 py-2.5 text-right">Avg / 50</th>
-                    <th className="px-4 py-2.5 text-right">Mention</th>
+                    <th className="px-4 py-2.5 w-14">{pick('Rank', 'ចំ.ថ្នាក់', '排名')}</th>
+                    <th className="px-4 py-2.5">{pick('Student', 'សិស្ស', '学生')}</th>
+                    <th className="px-4 py-2.5">{pick('Class', 'ថ្នាក់', '班级')}</th>
+                    <th className="px-4 py-2.5 text-right">{pick('Avg / 50', 'ម.ភាគ / 50', '平均 / 50')}</th>
+                    <th className="px-4 py-2.5 text-right">{pick('Mention', 'និទ្ទេស', '等级')}</th>
                   </tr>
                 </thead>
                 <tbody className="divide-y divide-slate-100">
@@ -1074,7 +1127,7 @@ export function DashboardHomeView({
                       <td className="px-4 py-2.5">
                         <div className="font-semibold text-slate-900">{row.student.khmerName}</div>
                         <div className="font-mono text-[11px] text-slate-500">
-                          {row.student.studentId} · {row.student.gender}
+                          {row.student.studentId} · {row.student.gender === 'F' ? t.status.femaleShort : t.status.maleShort}
                         </div>
                       </td>
                       <td className="px-4 py-2.5 font-mono text-xs text-slate-700">
@@ -1104,10 +1157,18 @@ export function DashboardHomeView({
                 <RefreshCw className="mt-0.5 h-4 w-4 shrink-0 text-amber-700" />
                 <div className="min-w-0">
                   <p className="font-semibold">
-                    {mismatches.length} Teacher Account mismatch(es)
+                    {pick(
+                      `${mismatches.length} Teacher Account mismatch(es)`,
+                      `គណនីគ្រូ ${mismatches.length} មិនត្រូវគ្នា`,
+                      `${mismatches.length} 个教师账号信息不一致`
+                    )}
                   </p>
                   <p className="text-amber-800">
-                    Directory profiles and login accounts need sync.
+                    {pick(
+                      'Directory profiles and login accounts need sync.',
+                      'ប្រវត្តិរូបគ្រូ និងគណនីចូលប្រើត្រូវការធ្វើសមកាលកម្ម។',
+                      '教师档案与登录账号需要同步。'
+                    )}
                   </p>
                 </div>
               </div>
@@ -1116,7 +1177,7 @@ export function DashboardHomeView({
                 onClick={onOpenReconcile}
                 className="rounded-lg bg-amber-700 px-3 py-1.5 text-xs font-semibold text-white hover:bg-amber-800 whitespace-nowrap shrink-0"
               >
-                Sync Now
+                {pick('Sync Now', 'សមកាលកម្ម', '立即同步')}
               </button>
             </div>
           )}
@@ -1127,10 +1188,18 @@ export function DashboardHomeView({
                 <AlertTriangle className="mt-0.5 h-4 w-4 shrink-0 text-rose-700" />
                 <div className="min-w-0">
                   <p className="font-semibold">
-                    Timetable Audit: {audit.errorCount} capacity issue(s)
+                    {pick(
+                      `Timetable Audit: ${audit.errorCount} capacity issue(s)`,
+                      `ត្រួតពិនិត្យកាលវិភាគ៖ មានបញ្ហា ${audit.errorCount}`,
+                      `课表审核：${audit.errorCount} 项容量问题`
+                    )}
                   </p>
                   <p className="text-rose-800">
-                    Check shift hours, labs, or teacher days.
+                    {pick(
+                      'Check shift hours, labs, or teacher days.',
+                      'ពិនិត្យម៉ោងបង្រៀន បន្ទប់ពិសោធន៍ ឬថ្ងៃបង្រៀនគ្រូ។',
+                      '请检查课时、实验室或教师可用日期。'
+                    )}
                   </p>
                 </div>
               </div>
@@ -1139,13 +1208,15 @@ export function DashboardHomeView({
                 onClick={() => onNavigate('auto_timetable')}
                 className="rounded-lg bg-rose-700 px-3 py-1.5 text-xs font-semibold text-white hover:bg-rose-800 whitespace-nowrap shrink-0"
               >
-                Review
+                {pick('Review', 'ពិនិត្យ', '查看')}
               </button>
             </div>
           )}
 
           <div className="flex-1 rounded-xl border border-[#E7DAC6] bg-white p-4 space-y-3">
-            <h2 className="text-sm font-bold text-slate-900">Quick Access · ម៉ឺនុយចម្បង</h2>
+            <h2 className="text-sm font-bold text-slate-900">
+              {pick('Quick Access', 'ម៉ឺនុយចម្បង', '快捷入口')}
+            </h2>
             <div className="grid grid-cols-2 gap-2">
               {quickActions.map((qa) => {
                 const Icon = qa.icon;
@@ -1157,10 +1228,7 @@ export function DashboardHomeView({
                     className="flex items-center gap-2.5 rounded-lg border border-[#EFE7DA] bg-[#FBF8F3] px-3 py-2.5 text-left hover:border-[#C9A875] hover:bg-[#FAF2E6] transition-colors"
                   >
                     <Icon className="h-4 w-4 shrink-0 text-[#721821]" />
-                    <div className="min-w-0">
-                      <p className="truncate text-xs font-semibold text-slate-900">{qa.titleKm}</p>
-                      <p className="truncate text-[11px] text-slate-500">{qa.titleEn}</p>
-                    </div>
+                    <span className="truncate text-xs font-semibold text-slate-900">{qa.label}</span>
                   </button>
                 );
               })}

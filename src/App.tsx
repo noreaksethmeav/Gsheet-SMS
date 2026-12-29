@@ -26,18 +26,19 @@ import {
   RefreshCw,
   Settings,
   Smartphone,
+  Sparkles,
   UserCheck,
   Users,
   X,
 } from 'lucide-react';
 import {
   DEFAULT_SUBJECTS,
-  ROLE_LABELS,
   SCHOOL_LOGO_URL,
-  SCHOOL_NAME_EN,
-  SCHOOL_NAME_KM,
   buildDefaultCurriculumProfiles,
+  getRoleLabel,
+  getSchoolName,
 } from './constants/moeys';
+import { LanguageSwitcher, useLanguage } from './i18n/LanguageContext';
 import { buildEmptySchoolBlueprint, buildStarterSchoolBlueprint } from './data/bootstrapBlueprint';
 import {
   DEFAULT_EXAM_FILTERS,
@@ -111,6 +112,7 @@ import { DashboardHomeView } from './components/DashboardHomeView';
 import { DatabaseManagerView } from './components/DatabaseManagerView';
 import { EvaluationDecisionsView } from './components/EvaluationDecisionsView';
 import { ExamAttendanceView } from './components/ExamAttendanceView';
+import { GeminiChatPanel } from './components/GeminiChatPanel';
 import { HonorCertificatesView } from './components/HonorCertificatesView';
 import { ImportExportHubView } from './components/ImportExportHubView';
 import { RankingReportView } from './components/RankingReportView';
@@ -153,6 +155,7 @@ type MenuKey =
   | 'classes_curriculum_accounts'
   | 'attendance'
   | 'auto_timetable'
+  | 'ai_assistant'
   | 'change_password'
   | 'import_export'
   | 'settings_locks'
@@ -162,36 +165,11 @@ type MenuKey =
 
 const LAST_SHEET_KEY = 'satkhs_last_spreadsheet_id';
 
-const MENU_TITLES: Record<MenuKey, string> = {
-  home: 'ទំព័រដើម · Home',
-  teachers_staff: 'បុគ្គលិក និងគ្រូបង្រៀន · Staff & Teachers',
-  students_roster: 'បញ្ជីឈ្មោះសិស្ស · Student Roster',
-  student_stats: 'ស្ថិតិសិស្សតាមថ្នាក់ · Class Statistics',
-  student_cards: 'បណ្ណសម្គាល់ខ្លួនសិស្ស · Student ID Cards',
-  score_input: '១. បញ្ចូលពិន្ទុ · Score Input',
-  checking_scores: '២. ផ្ទៀងផ្ទាត់ពិន្ទុ · Checking Scores',
-  score_audit: '៣. សវនកម្មពិន្ទុ · Score Audit',
-  ranking_report: '៤. របាយការណ៍ចំណាត់ថ្នាក់ · Ranking Report',
-  summary_af: '៥. បូកសរុបនិទ្ទេស · Summary A–F',
-  score_transcript: '៦. បញ្ជីសម្រង់ពិន្ទុ · Score Transcript',
-  exam_attendance: '៧. បញ្ជីវត្តមានប្រឡង · Exam Attendance',
-  tracking_book: '៨. សៀវភៅតាមដាន · Tracking Book',
-  honor_certificates: '៩. ប័ណ្ណសរសើរ (Top 1–5) · Certificates',
-  evaluation_decisions: '១០. វាយតម្លៃ និងសម្រេចចិត្ត · Evaluation',
-  classes_curriculum_accounts: 'ថ្នាក់ កម្មវិធីសិក្សា និងគណនី',
-  attendance: 'វត្តមានប្រចាំថ្ងៃ · Daily Attendance',
-  auto_timetable: 'កាលវិភាគសិក្សា · Academic Timetable',
-  change_password: 'ផ្លាស់ប្តូរពាក្យសម្ងាត់ · Security',
-  import_export: 'នាំចូល និងនាំចេញ CSV · Import/Export',
-  settings_locks: 'ចាក់សោ / បើកខែ និងឆមាស · Lock Terms',
-  settings_years: 'គ្រប់គ្រងឆ្នាំសិក្សា · Academic Years',
-  settings_promotion: 'ឡើងថ្នាក់ប្រចាំឆ្នាំ · Annual Promotion',
-  database_manager: 'មូលដ្ឋានទិន្នន័យ Google Sheet',
-};
-
 const AUTO_SYNC_INTERVAL_MS = 15_000;
 
 export default function App() {
+  const { lang, t } = useLanguage();
+  const schoolName = getSchoolName(lang);
   const isAutoSyncingRef = useRef(false);
   const isSavingRef = useRef(false);
   const saveSeqRef = useRef(0);
@@ -223,6 +201,7 @@ export default function App() {
   const [reconcileOpen, setReconcileOpen] = useState(false);
   const [reconciling, setReconciling] = useState(false);
   const [installGuideOpen, setInstallGuideOpen] = useState(false);
+  const [chatDrawerOpen, setChatDrawerOpen] = useState(false);
   const [pendingQrStudentId, setPendingQrStudentId] = useState<string | null>(() => {
     const intent = readQrIntentFromLocation();
     if (intent && typeof window !== 'undefined' && window.history?.replaceState) {
@@ -245,8 +224,8 @@ export default function App() {
     clearAccessToken();
     setAccessToken(null);
     setNeedsAuth(true);
-    setAuthNotice('Your Google session expired. Please sign in again to continue syncing with Google Sheets.');
-  }, []);
+    setAuthNotice(t.status.sessionExpired);
+  }, [t.status.sessionExpired]);
 
   const connectSpreadsheet = useCallback(
     async (token: string, spreadsheetId: string, silentIfMissing = false) => {
@@ -694,7 +673,7 @@ export default function App() {
       <div className="min-h-screen flex items-center justify-center bg-slate-50">
         <div className="text-center space-y-2">
           <div className="mx-auto h-7 w-7 animate-spin rounded-full border-2 border-slate-300 border-t-[#7A1D26]" />
-          <p className="text-xs text-slate-500">Checking Google session...</p>
+          <p className="text-xs text-slate-500">{t.status.checkingSession}</p>
         </div>
       </div>
     );
@@ -802,7 +781,7 @@ export default function App() {
           <div className="min-h-screen flex items-center justify-center bg-slate-50">
             <div className="text-center space-y-2">
               <div className="mx-auto h-7 w-7 animate-spin rounded-full border-2 border-slate-300 border-t-[#7A1D26]" />
-              <p className="text-sm text-slate-600">Loading school tables from Google Sheets...</p>
+              <p className="text-sm text-slate-600">{t.status.loadingSheets}</p>
             </div>
           </div>
         ) : user && accessToken ? (
@@ -873,36 +852,36 @@ export default function App() {
         }}
       />
 
-      {/* School Lockup matching screenshot */}
+      {/* School Lockup */}
       <div className="flex items-center gap-3 border-b border-[#7B2830] px-4 py-4 shrink-0">
         <div className="flex h-11 w-11 shrink-0 items-center justify-center rounded-full bg-white p-0.5 shadow-sm ring-1 ring-[#E0B073]/70 overflow-hidden">
           <img
             src={SCHOOL_LOGO_URL}
-            alt={SCHOOL_NAME_EN}
+            alt={schoolName}
             className="h-full w-full rounded-full object-contain"
           />
         </div>
         <div className="min-w-0">
           <p className="truncate text-[14px] font-bold text-white leading-snug">
-            {SCHOOL_NAME_KM}
+            {schoolName}
           </p>
           <p className="truncate text-[11px] text-[#E0B073]">
-            ប្រព័ន្ធគ្រប់គ្រងសាលារៀន
+            {t.appSubtitle}
           </p>
         </div>
       </div>
 
       {/* Super Admin Complete Menu Tree */}
       <nav className="flex-1 overflow-y-auto px-3 py-3 space-y-1">
-        {/* 1. ទំព័រដើម */}
+        {/* 1. Home */}
         <button type="button" onClick={() => go('home')} className={navBtnClass(activeMenu === 'home')}>
           <span className="flex items-center gap-3 min-w-0">
             <Home className="h-4 w-4 shrink-0 text-[#E0B073]" />
-            <span className="truncate">ទំព័រដើម</span>
+            <span className="truncate">{t.menu.home}</span>
           </span>
         </button>
 
-        {/* 2. បុគ្គលិក និងគ្រូបង្រៀន (Admin only) */}
+        {/* 2. Staff & Teachers (Admin only) */}
         {!isTeacherPhoneSession && (
           <button
             type="button"
@@ -911,7 +890,7 @@ export default function App() {
           >
             <span className="flex items-center gap-3 min-w-0">
               <UserCheck className="h-4 w-4 shrink-0 text-[#E0B073]" />
-              <span className="truncate">បុគ្គលិក និងគ្រូបង្រៀន</span>
+              <span className="truncate">{t.menu.teachers_staff}</span>
             </span>
             {mismatches.length > 0 && (
               <span className="rounded bg-amber-300 px-1.5 py-0.5 font-mono text-[10px] font-bold text-[#4A0F14] shrink-0">
@@ -921,7 +900,7 @@ export default function App() {
           </button>
         )}
 
-        {/* 3. គ្រប់គ្រងសិស្ស (Expandable) */}
+        {/* 3. Student Management (Expandable) */}
         <div>
           <button
             type="button"
@@ -930,7 +909,7 @@ export default function App() {
           >
             <span className="flex items-center gap-3 min-w-0">
               <Users className="h-4 w-4 shrink-0 text-[#E0B073]" />
-              <span className="truncate">គ្រប់គ្រងសិស្ស</span>
+              <span className="truncate">{t.groups.students}</span>
             </span>
             {expandedGroups.students ? (
               <ChevronDown className="h-4 w-4 shrink-0 text-[#D4A56A]" />
@@ -946,7 +925,7 @@ export default function App() {
                 className={subBtnClass(activeMenu === 'students_roster')}
               >
                 <Users className="h-3.5 w-3.5 shrink-0 text-[#D4A56A]" />
-                <span className="truncate">បញ្ជីឈ្មោះសិស្ស</span>
+                <span className="truncate">{t.menu.students_roster}</span>
               </button>
               <button
                 type="button"
@@ -954,7 +933,7 @@ export default function App() {
                 className={subBtnClass(activeMenu === 'student_stats')}
               >
                 <BarChart2 className="h-3.5 w-3.5 shrink-0 text-[#D4A56A]" />
-                <span className="truncate">ស្ថិតិសិស្សតាមថ្នាក់</span>
+                <span className="truncate">{t.menu.student_stats}</span>
               </button>
               {activeRole === 'SUPER_ADMIN' && (
                 <button
@@ -963,14 +942,14 @@ export default function App() {
                   className={subBtnClass(activeMenu === 'student_cards')}
                 >
                   <IdCard className="h-3.5 w-3.5 shrink-0 text-[#D4A56A]" />
-                  <span className="truncate">បណ្ណសម្គាល់ខ្លួនសិស្ស</span>
+                  <span className="truncate">{t.menu.student_cards}</span>
                 </button>
               )}
             </div>
           )}
         </div>
 
-        {/* 4. ការប្រឡង និងពិន្ទុ (Expandable) */}
+        {/* 4. Exams & Scores (Expandable) */}
         <div>
           <button
             type="button"
@@ -979,7 +958,7 @@ export default function App() {
           >
             <span className="flex items-center gap-3 min-w-0">
               <Award className="h-4 w-4 shrink-0 text-[#E0B073]" />
-              <span className="truncate">ការប្រឡង និងពិន្ទុ</span>
+              <span className="truncate">{t.groups.exams}</span>
             </span>
             {expandedGroups.exams ? (
               <ChevronDown className="h-4 w-4 shrink-0 text-[#D4A56A]" />
@@ -990,39 +969,39 @@ export default function App() {
           {expandedGroups.exams && (
             <div className="ml-5 mt-1 border-l border-[#8D4A48] pl-3 space-y-0.5">
               <button type="button" onClick={() => go('score_input')} className={subBtnClass(activeMenu === 'score_input')}>
-                <span className="truncate">១. បញ្ចូលពិន្ទុ</span>
+                <span className="truncate">{t.menu.score_input}</span>
               </button>
               <button type="button" onClick={() => go('checking_scores')} className={subBtnClass(activeMenu === 'checking_scores')}>
-                <span className="truncate">២. ផ្ទៀងផ្ទាត់ពិន្ទុ</span>
+                <span className="truncate">{t.menu.checking_scores}</span>
               </button>
               <button type="button" onClick={() => go('score_audit')} className={subBtnClass(activeMenu === 'score_audit')}>
-                <span className="truncate">៣. សវនកម្មពិន្ទុ</span>
+                <span className="truncate">{t.menu.score_audit}</span>
               </button>
               <button type="button" onClick={() => go('ranking_report')} className={subBtnClass(activeMenu === 'ranking_report')}>
-                <span className="truncate">៤. របាយការណ៍ចំណាត់ថ្នាក់</span>
+                <span className="truncate">{t.menu.ranking_report}</span>
               </button>
               <button type="button" onClick={() => go('summary_af')} className={subBtnClass(activeMenu === 'summary_af')}>
-                <span className="truncate">៥. បូកសរុបនិទ្ទេស</span>
+                <span className="truncate">{t.menu.summary_af}</span>
               </button>
               <button type="button" onClick={() => go('score_transcript')} className={subBtnClass(activeMenu === 'score_transcript')}>
                 <FileText className="h-3.5 w-3.5 shrink-0 text-[#D4A56A]" />
-                <span className="truncate">៦. បញ្ជីសម្រង់ពិន្ទុ</span>
+                <span className="truncate">{t.menu.score_transcript}</span>
               </button>
               <button type="button" onClick={() => go('exam_attendance')} className={subBtnClass(activeMenu === 'exam_attendance')}>
                 <ClipboardList className="h-3.5 w-3.5 shrink-0 text-[#D4A56A]" />
-                <span className="truncate">៧. បញ្ជីវត្តមានប្រឡង</span>
+                <span className="truncate">{t.menu.exam_attendance}</span>
               </button>
               <button type="button" onClick={() => go('tracking_book')} className={subBtnClass(activeMenu === 'tracking_book')}>
                 <BookMarked className="h-3.5 w-3.5 shrink-0 text-[#D4A56A]" />
-                <span className="truncate">៨. សៀវភៅតាមដាន</span>
+                <span className="truncate">{t.menu.tracking_book}</span>
               </button>
               <button type="button" onClick={() => go('honor_certificates')} className={subBtnClass(activeMenu === 'honor_certificates')}>
                 <Award className="h-3.5 w-3.5 shrink-0 text-[#D4A56A]" />
-                <span className="truncate">៩. ប័ណ្ណសរសើរ (Top 1–5)</span>
+                <span className="truncate">{t.menu.honor_certificates}</span>
               </button>
               <button type="button" onClick={() => go('evaluation_decisions')} className={subBtnClass(activeMenu === 'evaluation_decisions')}>
                 <ListChecks className="h-3.5 w-3.5 shrink-0 text-[#D4A56A]" />
-                <span className="truncate">១០. វាយតម្លៃ និងសម្រេចចិត្ត</span>
+                <span className="truncate">{t.menu.evaluation_decisions}</span>
               </button>
             </div>
           )}
@@ -1030,7 +1009,7 @@ export default function App() {
 
         <div className="my-2 border-t border-[#7B2830]" />
 
-        {/* 5. ថ្នាក់ កម្មវិធីសិក្សា និងគណនី (Admin only) */}
+        {/* 5. Classes, Curriculum & Accounts (Admin only) */}
         {!isTeacherPhoneSession && (
           <button
             type="button"
@@ -1039,12 +1018,12 @@ export default function App() {
           >
             <span className="flex items-center gap-3 min-w-0">
               <BookOpen className="h-4 w-4 shrink-0 text-[#E0B073]" />
-              <span className="truncate">ថ្នាក់ កម្មវិធីសិក្សា និងគណនី</span>
+              <span className="truncate">{t.menu.classes_curriculum_accounts}</span>
             </span>
           </button>
         )}
 
-        {/* 6. វត្តមានប្រចាំថ្ងៃ */}
+        {/* 6. Daily Attendance */}
         <button
           type="button"
           onClick={() => go('attendance')}
@@ -1052,11 +1031,11 @@ export default function App() {
         >
           <span className="flex items-center gap-3 min-w-0">
             <ClipboardCheck className="h-4 w-4 shrink-0 text-[#E0B073]" />
-            <span className="truncate">វត្តមានប្រចាំថ្ងៃ</span>
+            <span className="truncate">{t.menu.attendance}</span>
           </span>
         </button>
 
-        {/* 7. កាលវិភាគសិក្សា */}
+        {/* 7. Academic Timetable */}
         <button
           type="button"
           onClick={() => go('auto_timetable')}
@@ -1064,11 +1043,23 @@ export default function App() {
         >
           <span className="flex items-center gap-3 min-w-0">
             <Calendar className="h-4 w-4 shrink-0 text-[#E0B073]" />
-            <span className="truncate">កាលវិភាគសិក្សា</span>
+            <span className="truncate">{t.menu.auto_timetable}</span>
           </span>
         </button>
 
-        {/* 8. ផ្លាស់ប្តូរពាក្យសម្ងាត់ */}
+        {/* 7b. AI Assistant */}
+        <button
+          type="button"
+          onClick={() => go('ai_assistant')}
+          className={navBtnClass(activeMenu === 'ai_assistant')}
+        >
+          <span className="flex items-center gap-3 min-w-0">
+            <Sparkles className="h-4 w-4 shrink-0 text-[#E0B073]" />
+            <span className="truncate">{t.menu.ai_assistant}</span>
+          </span>
+        </button>
+
+        {/* 8. Change Password */}
         <button
           type="button"
           onClick={() => go('change_password')}
@@ -1076,11 +1067,11 @@ export default function App() {
         >
           <span className="flex items-center gap-3 min-w-0">
             <KeyRound className="h-4 w-4 shrink-0 text-[#E0B073]" />
-            <span className="truncate">ផ្លាស់ប្តូរពាក្យសម្ងាត់</span>
+            <span className="truncate">{t.menu.change_password}</span>
           </span>
         </button>
 
-        {/* 9. នាំចូល និងនាំចេញ CSV (Admin only) */}
+        {/* 9. Import/Export CSV (Admin only) */}
         {!isTeacherPhoneSession && (
           <button
             type="button"
@@ -1089,12 +1080,12 @@ export default function App() {
           >
             <span className="flex items-center gap-3 min-w-0">
               <FileSpreadsheet className="h-4 w-4 shrink-0 text-[#E0B073]" />
-              <span className="truncate">នាំចូល និងនាំចេញ CSV</span>
+              <span className="truncate">{t.menu.import_export}</span>
             </span>
           </button>
         )}
 
-        {/* 10. ការកំណត់ (Settings) (Admin only) */}
+        {/* 10. Settings (Admin only) */}
         {!isTeacherPhoneSession && (
           <div className="pt-1">
             <button
@@ -1104,7 +1095,7 @@ export default function App() {
             >
               <span className="flex items-center gap-3 min-w-0">
                 <Settings className="h-4 w-4 shrink-0 text-[#E0B073]" />
-                <span className="truncate">ការកំណត់ (Settings)</span>
+                <span className="truncate">{t.groups.settings}</span>
               </span>
               {expandedGroups.settings ? (
                 <ChevronDown className="h-4 w-4 shrink-0 text-[#D4A56A]" />
@@ -1120,7 +1111,7 @@ export default function App() {
                   className={subBtnClass(activeMenu === 'settings_locks')}
                 >
                   <Lock className="h-3.5 w-3.5 shrink-0 text-[#D4A56A]" />
-                  <span className="truncate">ចាក់សោ / បើកខែ និងឆមាស</span>
+                  <span className="truncate">{t.menu.settings_locks}</span>
                 </button>
                 <button
                   type="button"
@@ -1128,7 +1119,7 @@ export default function App() {
                   className={subBtnClass(activeMenu === 'settings_years')}
                 >
                   <CalendarClock className="h-3.5 w-3.5 shrink-0 text-[#D4A56A]" />
-                  <span className="truncate">គ្រប់គ្រងឆ្នាំសិក្សា</span>
+                  <span className="truncate">{t.menu.settings_years}</span>
                 </button>
                 <button
                   type="button"
@@ -1136,7 +1127,7 @@ export default function App() {
                   className={subBtnClass(activeMenu === 'settings_promotion')}
                 >
                   <ArrowUpCircle className="h-3.5 w-3.5 shrink-0 text-[#D4A56A]" />
-                  <span className="truncate">ឡើងថ្នាក់ប្រចាំឆ្នាំ</span>
+                  <span className="truncate">{t.menu.settings_promotion}</span>
                 </button>
                 <button
                   type="button"
@@ -1144,7 +1135,7 @@ export default function App() {
                   className={subBtnClass(activeMenu === 'database_manager')}
                 >
                   <Database className="h-3.5 w-3.5 shrink-0 text-[#D4A56A]" />
-                  <span className="truncate">មូលដ្ឋានទិន្នន័យ Sheet</span>
+                  <span className="truncate">{t.menu.database_manager}</span>
                 </button>
               </div>
             )}
@@ -1160,7 +1151,7 @@ export default function App() {
           className="flex w-full items-center justify-center gap-2 rounded-lg border border-[#B8895A]/70 bg-[#6A2023] px-3 py-2 text-[12px] font-semibold text-[#FBE6BE] hover:bg-[#7A2D28] transition-colors"
         >
           <Smartphone className="h-3.5 w-3.5 shrink-0 text-[#E0B073]" />
-          <span className="truncate">ដំឡើងកម្មវិធីលើទូរស័ព្ទ</span>
+          <span className="truncate">{t.actions.installMobile}</span>
         </button>
         {isGoogleSession && db.spreadsheetId ? (
           <a
@@ -1187,7 +1178,7 @@ export default function App() {
             type="button"
             onClick={handleSignOut}
             className="text-[#F5E6DC] hover:text-amber-300 shrink-0"
-            title="Sign out"
+            title={t.actions.signOut}
           >
             <LogOut className="h-3.5 w-3.5" />
           </button>
@@ -1215,7 +1206,7 @@ export default function App() {
               type="button"
               onClick={() => setMobileMenuOpen(false)}
               className="absolute right-3 top-4 z-20 rounded p-1 text-white/80 hover:text-white"
-              aria-label="Close navigation"
+              aria-label={t.actions.closeNav}
             >
               <X className="h-4 w-4" />
             </button>
@@ -1232,7 +1223,7 @@ export default function App() {
               type="button"
               onClick={() => setMobileMenuOpen(true)}
               className="lg:hidden rounded-lg border border-[#E8DAC6] p-1.5 text-[#5A3832] hover:bg-[#FAF5EC] shrink-0"
-              aria-label="Open navigation"
+              aria-label={t.actions.openNav}
             >
               <Menu className="h-4 w-4" />
             </button>
@@ -1242,16 +1233,17 @@ export default function App() {
               </span>
               <span className="hidden sm:inline" aria-hidden="true">/</span>
               <span className="font-semibold text-[#721821] truncate whitespace-nowrap">
-                {MENU_TITLES[activeMenu]}
+                {t.menu[activeMenu]}
               </span>
             </div>
           </div>
 
           <div className="flex items-center gap-2 shrink-0">
+            <LanguageSwitcher variant="light" />
             {isTeacherPhoneSession ? (
               <>
-                <span className="hidden sm:inline text-xs font-medium text-[#721821]">
-                  {teacherSession!.displayName} · {ROLE_LABELS[teacherSession!.role].en}
+                <span className="hidden md:inline text-xs font-medium text-[#721821]">
+                  {teacherSession!.displayName} · {getRoleLabel(teacherSession!.role, lang)}
                 </span>
                 <button
                   type="button"
@@ -1271,13 +1263,13 @@ export default function App() {
                   className="inline-flex items-center gap-1.5 rounded-lg border border-[#D4A56A] bg-[#FAF3E8] px-3 py-1.5 text-xs font-semibold text-[#59131A] hover:bg-[#F3E5CF] whitespace-nowrap shrink-0 disabled:opacity-60"
                 >
                   <RefreshCw className={`h-3.5 w-3.5 ${loadingDb ? 'animate-spin' : ''}`} />
-                  <span>{loadingDb ? 'Syncing...' : 'Sync Sheet'}</span>
+                  <span className="hidden sm:inline">{loadingDb ? t.actions.syncing : t.actions.syncSheet}</span>
                 </button>
               </>
             ) : (
               <>
-                <div className="hidden sm:flex items-center gap-1.5 text-xs">
-                  <span className="text-slate-500">Role View:</span>
+                <div className="hidden md:flex items-center gap-1.5 text-xs">
+                  <span className="text-slate-500">{t.actions.roleView}</span>
                   <select
                     value={previewRole}
                     onChange={(e) => {
@@ -1291,7 +1283,7 @@ export default function App() {
                   >
                     {(['SUPER_ADMIN', 'CO_ADMIN', 'PRINCIPAL', 'TEACHER'] as UserRole[]).map((r) => (
                       <option key={r} value={r}>
-                        {ROLE_LABELS[r].en}
+                        {getRoleLabel(r, lang)}
                       </option>
                     ))}
                   </select>
@@ -1301,9 +1293,9 @@ export default function App() {
                       onChange={(e) => setPreviewTeacherId(e.target.value)}
                       className="rounded-md border border-slate-200 bg-white px-2 py-1 text-xs font-mono text-slate-800 max-w-[140px]"
                     >
-                      {db.teachers.map((t) => (
-                        <option key={t.teacherId} value={t.teacherId}>
-                          {t.teacherId} · {t.khmerName}
+                      {db.teachers.map((tItem) => (
+                        <option key={tItem.teacherId} value={tItem.teacherId}>
+                          {tItem.teacherId} · {tItem.khmerName}
                         </option>
                       ))}
                     </select>
@@ -1317,7 +1309,7 @@ export default function App() {
                   className="inline-flex items-center gap-1.5 rounded-lg border border-slate-200 bg-white px-3 py-1.5 text-xs font-medium text-slate-700 hover:bg-slate-50 whitespace-nowrap shrink-0 disabled:opacity-50"
                 >
                   <RefreshCw className={`h-3.5 w-3.5 ${loadingDb ? 'animate-spin' : ''}`} />
-                  <span className="hidden sm:inline">Reload Sheets</span>
+                  <span className="hidden sm:inline">{t.actions.reloadSheets}</span>
                 </button>
               </>
             )}
@@ -1329,17 +1321,19 @@ export default function App() {
             <div className="mb-4 flex flex-wrap items-center justify-between gap-3 rounded-xl border border-amber-200 bg-amber-50 px-4 py-3 text-xs text-amber-900 no-print">
               <div className="space-y-0.5">
                 <p className="font-semibold">
-                  Teacher Portal — Signed in with phone {teacherSession!.username}
-                  {teacherSession!.mustChangePassword
-                    ? ' (still using default password 123)'
-                    : ''}
+                  {t.teacherBanner.title} {teacherSession!.username}
+                  {teacherSession!.mustChangePassword ? ` ${t.teacherBanner.defaultPwdNote}` : ''}
                 </p>
                 <p className="text-amber-800">
                   {db.config.appsScriptUrl || getStoredAppsScriptUrl()
-                    ? `Live Google Sheet sync active (${db.students.length} students, ${db.scores.length.toLocaleString()} scores). Every edit saves directly to Google Sheets.`
+                    ? t.teacherBanner.liveActive
+                        .replace('{students}', String(db.students.length))
+                        .replace('{scores}', db.scores.length.toLocaleString())
                     : db.students.length === 0 && db.scores.length === 0
-                      ? 'No Google Sheet Web App URL configured on this device yet. Ask your school admin to deploy & share the Web App URL (Database Manager) or sign in with Google.'
-                      : `Viewing cached Google Sheet snapshot (${db.students.length} students, ${db.scores.length.toLocaleString()} scores). Connect Google Sheets or Apps Script URL to save live edits.`}
+                      ? t.teacherBanner.noUrl
+                      : t.teacherBanner.cachedSnapshot
+                          .replace('{students}', String(db.students.length))
+                          .replace('{scores}', db.scores.length.toLocaleString())}
                 </p>
               </div>
               <div className="flex items-center gap-2 shrink-0">
@@ -1362,7 +1356,7 @@ export default function App() {
                     className="inline-flex items-center gap-1 rounded-lg border border-amber-300 bg-white px-2.5 py-1.5 text-xs font-semibold text-amber-900 hover:bg-amber-100"
                   >
                     <RefreshCw className={`h-3 w-3 ${loadingDb ? 'animate-spin' : ''}`} />
-                    Sync Sheet
+                    {t.actions.syncSheet}
                   </button>
                 )}
                 {teacherSession!.mustChangePassword && (
@@ -1371,7 +1365,7 @@ export default function App() {
                     onClick={() => go('change_password')}
                     className="rounded-lg bg-[#721821] px-3 py-1.5 text-xs font-semibold text-white hover:bg-[#5B1118] whitespace-nowrap"
                   >
-                    Change Password
+                    {t.actions.changePassword}
                   </button>
                 )}
               </div>
@@ -1631,6 +1625,8 @@ export default function App() {
               }}
             />
           )}
+
+          {activeMenu === 'ai_assistant' && <GeminiChatPanel db={db} />}
 
           {activeMenu === 'change_password' && (
             <SecurityPasswordView
@@ -1929,9 +1925,9 @@ export default function App() {
       <ConfirmModal
         open={reconcileOpen}
         tone="amber"
-        title={`Sync ${mismatches.length} Teacher Account(s)?`}
-        description="Reconciles all mismatched Teacher Profiles and User Accounts in Google Sheets. Teacher Profile classes/subjects serve as primary source whenever explicitly listed."
-        confirmLabel={`Sync All (${mismatches.length})`}
+        title={t.reconcileModal.title.replace('{count}', String(mismatches.length))}
+        description={t.reconcileModal.description}
+        confirmLabel={t.reconcileModal.confirm.replace('{count}', String(mismatches.length))}
         busy={reconciling}
         onConfirm={handleConfirmReconcile}
         onCancel={() => setReconcileOpen(false)}
@@ -1943,11 +1939,11 @@ export default function App() {
               className="rounded-lg border border-amber-200 bg-amber-50/60 px-3 py-2 text-xs space-y-1"
             >
               <p className="font-semibold text-slate-900">
-                {m.teacher?.khmerName ?? m.key} ({m.key}) · primary: {m.sourceOfTruth}
+                {m.teacher?.khmerName ?? m.key} ({m.key}) · {t.reconcileModal.primary}: {m.sourceOfTruth}
               </p>
               <p className="text-slate-600">{m.reasons.join(' · ')}</p>
               <p className="font-mono text-[11px] text-emerald-800">
-                Target classes: {m.targetClasses.join(', ') || 'none'}
+                {t.reconcileModal.targetClasses}: {m.targetClasses.join(', ') || t.reconcileModal.none}
               </p>
             </div>
           ))}
@@ -1981,7 +1977,7 @@ export default function App() {
               <div className="flex items-center justify-between border-b border-[#E8DAC6] bg-[#FAF5EC] px-5 py-3.5">
                 <div>
                   <h2 className="text-sm font-bold text-[#2B1512]">
-                    QR Student Verification
+                    {t.qrModal.title}
                   </h2>
                   <p className="text-xs font-mono text-[#721821]">{pendingQrStudentId}</p>
                 </div>
@@ -1989,7 +1985,7 @@ export default function App() {
                   type="button"
                   onClick={() => setPendingQrStudentId(null)}
                   className="rounded-md p-1 text-[#7A6258] hover:text-[#2B1512]"
-                  aria-label="Close"
+                  aria-label={t.actions.close}
                 >
                   <X className="h-4 w-4" />
                 </button>
@@ -1997,7 +1993,7 @@ export default function App() {
               <div className="p-5 space-y-4">
                 {!scanned ? (
                   <p className="text-sm text-[#5A423A]">
-                    No student with ID <strong className="font-mono">{pendingQrStudentId}</strong> was found in the synced Google Sheet Students tab.
+                    {t.qrModal.notFoundPrefix} <strong className="font-mono">{pendingQrStudentId}</strong> {t.qrModal.notFoundSuffix}
                   </p>
                 ) : (
                   <>
@@ -2010,10 +2006,10 @@ export default function App() {
                     <div className="rounded-lg border border-[#E8DAC6] bg-[#FDF9F3] p-3.5 space-y-2.5">
                       <div className="flex items-center justify-between text-xs">
                         <span className="font-semibold text-[#4A2520]">
-                          Attendance Today ({today})
+                          {t.qrModal.attendanceToday} ({today})
                         </span>
                         <span className="font-mono font-bold text-[#721821]">
-                          {existingRec?.status ?? 'NOT RECORDED'}
+                          {existingRec?.status ?? t.status.notRecorded}
                         </span>
                       </div>
                       <div className="grid grid-cols-4 gap-1.5">
@@ -2064,12 +2060,12 @@ export default function App() {
                             }`}
                           >
                             {st === 'PRESENT'
-                              ? 'Present'
+                              ? t.status.present
                               : st === 'LATE'
-                                ? 'Late'
+                                ? t.status.late
                                 : st === 'EXCUSED'
-                                  ? 'Excused'
-                                  : 'Absent'}
+                                  ? t.status.excused
+                                  : t.status.absent}
                           </button>
                         ))}
                       </div>
@@ -2092,32 +2088,32 @@ export default function App() {
             <div className="flex items-center justify-between border-b border-[#E7DAC6] bg-[#FAF5EC] px-5 py-4">
               <h3 className="flex items-center gap-2 text-sm font-bold text-[#2B1512]">
                 <Smartphone className="h-4 w-4 text-[#721821]" />
-                ដំឡើងកម្មវិធីលើអេក្រង់ទូរស័ព្ទ
+                {t.installModal.title}
               </h3>
               <button
                 type="button"
                 onClick={() => setInstallGuideOpen(false)}
                 className="text-[#7A6258] hover:text-[#2B1512]"
-                aria-label="Close"
+                aria-label={t.actions.close}
               >
                 <X className="h-4 w-4" />
               </button>
             </div>
             <div className="space-y-4 p-5 text-xs sm:text-sm text-[#4A322A]">
               <div>
-                <p className="font-bold text-[#721821]">iOS (iPhone / iPad - Safari)</p>
+                <p className="font-bold text-[#721821]">{t.installModal.iosTitle}</p>
                 <ol className="mt-1 list-decimal list-inside space-y-1 text-[#6A5248]">
-                  <li>បើកគេហទំព័រនេះតាមកម្មវិធី Safari</li>
-                  <li>ចុចប៊ូតុង Share (រូបសញ្ញាព្រួញឡើងលើ)</li>
-                  <li>ជ្រើសរើស «Add to Home Screen» រួចចុច «Add»</li>
+                  {t.installModal.iosSteps.map((step) => (
+                    <li key={step}>{step}</li>
+                  ))}
                 </ol>
               </div>
               <div>
-                <p className="font-bold text-[#721821]">Android (Chrome)</p>
+                <p className="font-bold text-[#721821]">{t.installModal.androidTitle}</p>
                 <ol className="mt-1 list-decimal list-inside space-y-1 text-[#6A5248]">
-                  <li>បើកគេហទំព័រនេះតាមកម្មវិធី Chrome</li>
-                  <li>ចុចម៉ឺនុយ (⋮) នៅជ្រុងខាងស្តាំលើ</li>
-                  <li>ជ្រើសរើស «Install app» ឬ «Add to Home screen»</li>
+                  {t.installModal.androidSteps.map((step) => (
+                    <li key={step}>{step}</li>
+                  ))}
                 </ol>
               </div>
               <button
@@ -2125,10 +2121,34 @@ export default function App() {
                 onClick={() => setInstallGuideOpen(false)}
                 className="w-full rounded-lg bg-[#721821] px-4 py-2 text-xs font-semibold text-white hover:bg-[#5B1118]"
               >
-                យល់ព្រម · Got it
+                {t.actions.gotIt}
               </button>
             </div>
           </div>
+        </div>
+      )}
+
+      {activeMenu !== 'ai_assistant' && (
+        <div className="fixed bottom-5 right-5 z-40 no-print">
+          {chatDrawerOpen ? (
+            <div className="w-[360px] sm:w-[410px] max-w-[calc(100vw-2rem)]">
+              <GeminiChatPanel
+                db={db}
+                compact
+                onClose={() => setChatDrawerOpen(false)}
+              />
+            </div>
+          ) : (
+            <button
+              type="button"
+              onClick={() => setChatDrawerOpen(true)}
+              className="inline-flex items-center gap-2 rounded-full border border-[#C89B62] bg-[#59131A] px-4 py-3 text-xs font-semibold text-[#FBE6BE] shadow-lg hover:bg-[#721821] transition-colors"
+              aria-label={t.actions.aiAssistant}
+            >
+              <Sparkles className="h-4 w-4 text-[#E0B073]" />
+              <span>{t.actions.aiAssistant}</span>
+            </button>
+          )}
         </div>
       )}
 
