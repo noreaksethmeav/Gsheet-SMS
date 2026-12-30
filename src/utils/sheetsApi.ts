@@ -32,6 +32,11 @@ import {
   normalizeTeacherStatus,
   parseTeachingClassesString,
 } from './teacherCsv';
+import {
+  buildSheetFormatRequests,
+  buildSpreadsheetDefaultFontProperties,
+  prepareSheetForFormatting,
+} from './sheetFormatting';
 
 const SHEETS_BASE = 'https://sheets.googleapis.com/v4/spreadsheets';
 const DRIVE_BASE = 'https://www.googleapis.com/drive/v3/files';
@@ -814,6 +819,65 @@ export function parseSchoolDatabaseTabs(
     appsScriptUrl: cfgMap.appsScriptUrl || '',
   };
 
+  // Reconcile any valid classes present in Students or Scores that are missing from the Classes tab
+  // (protects against truncated/partially-cleared Classes tabs in Google Sheets without overriding existing rows).
+  const existingClassCodes = new Set(classes.map((c) => c.classCode.toUpperCase()));
+  const inferTrackForMissing = (classCode: string, grade: number): TrackType => {
+    if (grade <= 10) return 'general';
+    const hasPhysicsScore = scores.some(
+      (sc) => sc.classCode === classCode && sc.subjectCode === 'physics'
+    );
+    if (hasPhysicsScore) return 'science';
+    const cleanSec = classCode.slice(String(grade).length).toUpperCase();
+    if (grade === 12) return cleanSec.startsWith('A') ? 'science' : 'social';
+    // Grade 11 default: A-E science, F+ social (matches official SATKHS roster)
+    return /^[A-E]\b/.test(cleanSec) ? 'science' : 'social';
+  };
+
+  const discoveredCodes = new Set<string>();
+  for (const st of students) {
+    if (isValidClassCode(st.classCode)) discoveredCodes.add(st.classCode.toUpperCase());
+  }
+  for (const sc of scores) {
+    if (isValidClassCode(sc.classCode)) discoveredCodes.add(sc.classCode.toUpperCase());
+  }
+
+  for (const code of discoveredCodes) {
+    if (existingClassCodes.has(code)) continue;
+    const match = code.match(/^(7|8|9|10|11|12)(.*)$/);
+    if (!match) continue;
+    const grade = Number(match[1]);
+    const section = (match[2] ?? '').trim();
+    classes.push({
+      classCode: code,
+      grade,
+      section,
+      track: inferTrackForMissing(code, grade),
+      shift: grade <= 9 ? 'AM' : 'BOTH',
+      status: 'ACTIVE',
+      homeroomTeacherId: '',
+      maxStudents: 45,
+      academicYear: config.activeAcademicYear,
+      roomName: code,
+      classType: grade >= 10 ? normalizeClassType(code) || normalizeClassType(section) : '',
+    });
+    existingClassCodes.add(code);
+  }
+
+  // Normalize missing section & invalid academicYear values on existing rows, then sort Grades 7-12
+  for (const c of classes) {
+    if (!c.section) {
+      c.section = c.classCode.slice(String(c.grade).length);
+    }
+    if (!/^\d{4}-\d{4}$/.test(c.academicYear)) {
+      c.academicYear = config.activeAcademicYear;
+    }
+  }
+  classes.sort(
+    (a, b) =>
+      a.grade - b.grade || a.classCode.localeCompare(b.classCode, undefined, { numeric: true })
+  );
+
   return {
     spreadsheetId,
     spreadsheetTitle: title,
@@ -883,36 +947,71 @@ export async function saveDatabaseTabs(
   });
 }
 
-/** Export any filtered report to a brand-new standalone Google Spreadsheet */
+/** Export any filtered report to a brand-new, professionally formatted Google Spreadsheet */
 export async function exportReportToNewGoogleSheet(
   token: string,
   title: string,
   sheetTabs: Array<{ name: string; rows: (string | number)[][] }>
 ): Promise<{ spreadsheetId: string; spreadsheetUrl: string }> {
-  const created = await apiFetch<{ spreadsheetId: string; spreadsheetUrl?: string }>(
-    SHEETS_BASE,
-    token,
-    {
-      method: 'POST',
-      body: JSON.stringify({
-        properties: { title },
-        sheets: sheetTabs.map((t, idx) => ({
-          properties: { title: t.name.slice(0, 95), index: idx },
-        })),
-      }),
-    }
-  );
+  const prepared = sheetTabs.map((t) => ({
+    tabTitle: t.name.slice(0, 95),
+    layout: prepareSheetForFormatting(t.rows),
+  }));
 
+  const created = await apiFetch<{
+    spreadsheetId: string;
+    spreadsheetUrl?: string;
+    sheets?: Array<{ properties: { sheetId: number; title: string } }>;
+  }>(SHEETS_BASE, token, {
+    method: 'POST',
+    body: JSON.stringify({
+      properties: {
+        title,
+        ...buildSpreadsheetDefaultFontProperties(),
+      },
+      sheets: prepared.map((p, idx) => ({
+        properties: { title: p.tabTitle, index: idx },
+      })),
+    }),
+  });
+
+  // 1. Write cell values (preserving numeric values so number formats work natively)
   await apiFetch(`${SHEETS_BASE}/${created.spreadsheetId}/values:batchUpdate`, token, {
     method: 'POST',
     body: JSON.stringify({
       valueInputOption: 'USER_ENTERED',
-      data: sheetTabs.map((t) => ({
-        range: `'${t.name.slice(0, 95)}'!A1`,
-        values: t.rows.map((row) => row.map((v) => String(v ?? ''))),
-      })),
+      data: prepared.map((p) => {
+        const safeTab = p.tabTitle.replace(/'/g, "''");
+        return {
+          range: `'${safeTab}'!A1`,
+          values: p.layout.rows.map((row) =>
+            row.map((v) => (typeof v === 'number' ? v : String(v ?? '')))
+          ),
+        };
+      }),
     }),
   });
+
+  // 2. Apply cell styling, borders, Khmer OS Battambang size 10, widths, and colors
+  const createdSheets = created.sheets ?? [];
+  const allRequests: Record<string, unknown>[] = [];
+  prepared.forEach((p, idx) => {
+    const sheetMeta =
+      createdSheets[idx] ?? createdSheets.find((s) => s.properties.title === p.tabTitle);
+    const sheetId = sheetMeta?.properties.sheetId;
+    if (sheetId === undefined) return;
+    allRequests.push(...buildSheetFormatRequests(sheetId, p.layout));
+  });
+
+  // Execute batchUpdate in safe chunks so multi-class exports (20+ tabs) stay fast and reliable
+  const CHUNK_SIZE = 200;
+  for (let i = 0; i < allRequests.length; i += CHUNK_SIZE) {
+    const chunk = allRequests.slice(i, i + CHUNK_SIZE);
+    await apiFetch(`${SHEETS_BASE}/${created.spreadsheetId}:batchUpdate`, token, {
+      method: 'POST',
+      body: JSON.stringify({ requests: chunk }),
+    });
+  }
 
   return {
     spreadsheetId: created.spreadsheetId,

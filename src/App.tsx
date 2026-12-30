@@ -622,10 +622,14 @@ export default function App() {
     }).allowedClasses;
   }, [db, studentSession, accessToken, user, previewRole, previewTeacherId]);
 
+  // All classes for read-only reports & verification views (Checking Scores, Ranking, Summary A-F, Transcript)
+  // Teachers remain strictly scoped to their assigned classes in Score Input & editing views.
+  const reportClasses = useMemo(() => (db ? db.classes : []), [db]);
+
   const analytics = useMemo(() => {
     if (!db) return null;
     return computeCohortAnalytics({
-      authorizedClasses,
+      authorizedClasses: reportClasses,
       students: db.students,
       subjects: db.subjects,
       curriculum: db.curriculum,
@@ -633,7 +637,7 @@ export default function App() {
       academicYear: db.config.activeAcademicYear,
       filters,
     });
-  }, [db, authorizedClasses, filters]);
+  }, [db, reportClasses, filters]);
 
   const handleExportToGoogleSheet = useCallback(
     async (title: string, sheets: Array<{ name: string; rows: (string | number)[][] }>) => {
@@ -1575,7 +1579,7 @@ export default function App() {
           {effectiveMenu === 'checking_scores' && analytics && (
             <CheckingScoresView
               db={db}
-              authorizedClasses={authorizedClasses}
+              authorizedClasses={reportClasses}
               filters={filters}
               onFiltersChange={setFilters}
               analytics={analytics}
@@ -1587,7 +1591,7 @@ export default function App() {
 
           {effectiveMenu === 'ranking_report' && analytics && (
             <RankingReportView
-              authorizedClasses={authorizedClasses}
+              authorizedClasses={reportClasses}
               filters={filters}
               onFiltersChange={setFilters}
               analytics={analytics}
@@ -1597,7 +1601,7 @@ export default function App() {
 
           {!isStudentPortalSession && activeMenu === 'summary_af' && analytics && (
             <SummaryAFView
-              authorizedClasses={authorizedClasses}
+              authorizedClasses={reportClasses}
               filters={filters}
               onFiltersChange={setFilters}
               analytics={analytics}
@@ -1608,7 +1612,7 @@ export default function App() {
           {effectiveMenu === 'score_transcript' && (
             <ScoreTranscriptView
               db={db}
-              authorizedClasses={authorizedClasses}
+              authorizedClasses={reportClasses}
               onExportToGoogleSheet={handleExportToGoogleSheet}
             />
           )}

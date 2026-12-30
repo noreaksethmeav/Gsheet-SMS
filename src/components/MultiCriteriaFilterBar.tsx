@@ -176,7 +176,17 @@ export function MultiCriteriaFilterBar({
             onChange={(e) => handleGradeChange(e.target.value)}
             className="w-full rounded-lg border border-slate-200 bg-white px-3 py-2 text-sm text-slate-900 focus:border-emerald-500 focus:outline-none focus:ring-2 focus:ring-emerald-500/20"
           >
-            <option value="ALL">{pick('All Grades (7–12)', 'គ្រប់កម្រិត (៧–១២)', '全部年级 (7–12)')}</option>
+            <option value="ALL">
+              {availableGrades.length === 0
+                ? pick('No Active Grades', 'គ្មានកម្រិតសកម្ម', '无启用年级')
+                : availableGrades.length === 6 && availableGrades[0] === 7 && availableGrades[5] === 12
+                  ? pick('All Grades (7–12)', 'គ្រប់កម្រិត (៧–១២)', '全部年级 (7–12)')
+                  : pick(
+                      `All Grades (${availableGrades.join(', ')})`,
+                      `គ្រប់កម្រិត (${availableGrades.join(', ')})`,
+                      `全部年级 (${availableGrades.join(', ')})`
+                    )}
+            </option>
             {availableGrades.map((g) => (
               <option key={g} value={String(g)}>
                 {pick(`Grade ${g}`, `ថ្នាក់ទី ${g}`, `${g}年级`)}
