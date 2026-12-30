@@ -1587,7 +1587,9 @@ export default function App() {
             />
           )}
 
-          {effectiveMenu === 'score_audit' && <ScoreAuditView db={db} />}
+          {effectiveMenu === 'score_audit' && (
+            <ScoreAuditView db={db} onExportToGoogleSheet={handleExportToGoogleSheet} />
+          )}
 
           {effectiveMenu === 'ranking_report' && analytics && (
             <RankingReportView
