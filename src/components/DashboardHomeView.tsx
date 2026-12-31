@@ -404,8 +404,11 @@ export function DashboardHomeView({
         subjects: db.subjects,
         curriculum: db.curriculum,
         teachers: db.teachers,
+        accounts: db.accounts,
         config: db.config,
-        existingPinned: db.timetable.filter((s) => s.isPinned || s.isManualLock),
+        existingPinned: db.timetable.filter(
+          (s) => s.semester === db.config.activeSemester && (s.isPinned || s.isManualLock)
+        ),
       })
     : null;
 

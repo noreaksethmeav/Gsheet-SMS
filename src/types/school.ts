@@ -7,7 +7,7 @@ export type MentionGrade = 'A' | 'B' | 'C' | 'D' | 'E' | 'F';
 export type UserRole = 'SUPER_ADMIN' | 'CO_ADMIN' | 'PRINCIPAL' | 'TEACHER' | 'STUDENT';
 export type AccountSource = 'ACTIVE' | 'PRE_AUTH';
 export type DayOfWeek = 'Mon' | 'Tue' | 'Wed' | 'Thu' | 'Fri' | 'Sat';
-export type PeriodCode = 'M1' | 'M2' | 'M3' | 'M4' | 'M5' | 'A1' | 'A2';
+export type PeriodCode = 'M1' | 'M2' | 'M3' | 'M4' | 'M5' | 'A1' | 'A2' | 'A3';
 
 export interface SchoolClass {
   classCode: string;
@@ -146,7 +146,7 @@ export interface SchoolConfig {
   academicYears: string[];
   activeSemester: 1 | 2;
   lockedTerms: string[]; // termIds or 'SEM_1' / 'SEM_2'
-  morningPeriods: 4 | 5; // 4 = 07:00-11:00 (24h/wk), 5 = 07:00-11:30 (30h/wk)
+  morningPeriods: 4 | 5; // 4 = 07:00-11:00 (official AM), 5 = optional legacy M5 extension
   labRooms: string[]; // e.g. ['LAB_1', 'LAB_2']
   allowSplit2h: boolean;
   restrictIctToHighSchool: boolean;
@@ -267,6 +267,8 @@ export interface FeasibilityIssue {
   detail: string;
   suggestion: string;
   affectedId?: string;
+  code?: string;
+  params?: Record<string, string | number>;
 }
 
 export interface FeasibilityAudit {
@@ -275,6 +277,11 @@ export interface FeasibilityAudit {
   warningCount: number;
   totalLabHoursDemand: number;
   totalLabHoursSupply: number;
+  syncedTeacherAssignments?: number;
+  activeTeacherCount?: number;
+  unassignedCount?: number;
+  weeklyDeficitCount?: number;
+  weeklySurplusCount?: number;
   issues: FeasibilityIssue[];
   classLoads: Array<{
     classCode: string;
@@ -284,6 +291,8 @@ export interface FeasibilityAudit {
     demandHours: number;
     supplyHours: number;
     overloaded: boolean;
+    weeklyStatus?: 'ok' | 'deficit' | 'surplus';
+    weeklyDiff?: number;
   }>;
   teacherLoads: Array<{
     teacherId: string;
@@ -298,22 +307,36 @@ export interface FeasibilityAudit {
   }>;
 }
 
+export interface DailyComplianceEntry {
+  classCode: string;
+  grade: number;
+  days: Record<DayOfWeek, number>;
+  weeklyTotal: number;
+  underDays: DayOfWeek[];
+  overDays: DayOfWeek[];
+}
+
 export interface TimetableRunResult {
   slots: TimetableSlot[];
   placedBlocks: number;
   totalBlocks: number;
+  placedHours?: number;
+  totalHours?: number;
   unplaced: Array<{
     classCode: string;
     subjectCode: string;
     teacherId: string;
     duration: 1 | 2;
     reason: string;
+    reasonCode?: 'NO_LAB_SLOT' | 'SATURATED' | 'DAILY_MAX';
   }>;
   swapRecoveries: number;
   splitFallbacks: number;
+  lastResortA3Count?: number;
   hardConflicts: number;
   teacherIdleGaps: number;
   softPenaltyScore: number;
   dayDistribution: Record<DayOfWeek, number>;
+  dailyCompliance?: DailyComplianceEntry[];
   elapsedMs: number;
 }

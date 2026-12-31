@@ -106,9 +106,9 @@ function buildOfficialClassShell(): SchoolClass[] {
     shift: 'AM' | 'PM' | 'BOTH';
     trackFor: (sec: string) => 'general' | 'science' | 'social';
   }> = [
-    { grade: 7, sections: ['A', 'B', 'C', 'D', 'E', 'F'], shift: 'AM', trackFor: () => 'general' },
-    { grade: 8, sections: ['A', 'B', 'C', 'D', 'E', 'F'], shift: 'AM', trackFor: () => 'general' },
-    { grade: 9, sections: ['A', 'B', 'C', 'D', 'E', 'F'], shift: 'AM', trackFor: () => 'general' },
+    { grade: 7, sections: ['A', 'B', 'C', 'D', 'E', 'F'], shift: 'BOTH', trackFor: () => 'general' },
+    { grade: 8, sections: ['A', 'B', 'C', 'D', 'E', 'F'], shift: 'BOTH', trackFor: () => 'general' },
+    { grade: 9, sections: ['A', 'B', 'C', 'D', 'E', 'F'], shift: 'BOTH', trackFor: () => 'general' },
     { grade: 10, sections: ['A', 'B', 'C', 'D', 'E', 'F', 'G(CL1)'], shift: 'BOTH', trackFor: () => 'general' },
     {
       grade: 11,

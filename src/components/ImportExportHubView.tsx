@@ -1,4 +1,4 @@
-import { useState } from 'react';
+import { useMemo, useState } from 'react';
 import {
   BookOpen,
   CalendarClock,
@@ -46,6 +46,12 @@ import {
 } from '../utils/sheetsApi';
 import { downloadJsonBackup, parseJsonBackup } from '../utils/jsonBackup';
 import { buildTeachersCsvRows } from '../utils/teacherCsv';
+import {
+  SLP_EDTECH_HEADERS,
+  buildSlpEdtechStudentExport,
+  downloadSlpEdtechCsv,
+  type SlpStatusFilter,
+} from '../utils/slpEdtechExport';
 import type {
   AttendanceRecord,
   CurriculumProfile,
@@ -103,6 +109,39 @@ export function ImportExportHubView({
   const [jsonScope, setJsonScope] = useState<'students_scores' | 'all'>('students_scores');
   const [csvDelimiter, setCsvDelimiter] = useState<',' | ';'>(',');
   const [autoSyncFromScores, setAutoSyncFromScores] = useState(true);
+  const [slpStatusFilter, setSlpStatusFilter] = useState<SlpStatusFilter>('ALL');
+  const [slpGradeFilter, setSlpGradeFilter] = useState<'ALL' | number>('ALL');
+
+  const slpExport = useMemo(
+    () =>
+      buildSlpEdtechStudentExport(db, {
+        statusFilter: slpStatusFilter,
+        gradeFilter: slpGradeFilter,
+      }),
+    [db, slpStatusFilter, slpGradeFilter]
+  );
+
+  const slpFileBase = useMemo(() => {
+    const scope =
+      slpGradeFilter === 'ALL'
+        ? slpStatusFilter === 'ACTIVE'
+          ? 'Active_All_Grades'
+          : 'All_Students'
+        : `Grade_${slpGradeFilter}${slpStatusFilter === 'ACTIVE' ? '_Active' : ''}`;
+    return `SATKHS_SLP_EdTech_Students_${scope}_${db.config.activeAcademicYear}`;
+  }, [slpGradeFilter, slpStatusFilter, db.config.activeAcademicYear]);
+
+  const handleDownloadSlpCsv = () => {
+    if (slpExport.dataRows.length === 0) {
+      onToast('error', 'No students match the selected SLP EdTech filters.');
+      return;
+    }
+    downloadSlpEdtechCsv(`${slpFileBase}.csv`, slpExport.rows);
+    onToast(
+      'success',
+      `Exported ${slpExport.dataRows.length.toLocaleString()} students in MoEYS SLP EdTech CSV template`
+    );
+  };
 
   const [exportingSheet, setExportingSheet] = useState<string | null>(null);
   const [exportedUrl, setExportedUrl] = useState<{ label: string; url: string } | null>(null);
@@ -712,6 +751,178 @@ export function ImportExportHubView({
         </label>
       </section>
 
+      {/* MoEYS SLP EdTech Student Template Export */}
+      <section className="rounded-xl border border-[#721821]/25 bg-white overflow-hidden">
+        <div className="flex flex-wrap items-center justify-between gap-4 border-b border-[#E8DAC6] bg-[#FAF5EC] px-5 py-3.5">
+          <div className="min-w-0">
+            <div className="flex items-center gap-2">
+              <GraduationCap className="h-4 w-4 text-[#721821] shrink-0" />
+              <h2 className="text-sm font-bold text-[#59131A]">
+                MoEYS SLP EdTech Student Export (ទម្រង់នាំចេញសិស្ស SLP EdTech)
+              </h2>
+            </div>
+            <p className="mt-0.5 text-xs text-[#7A6258]">
+              Matches the exact 8-column MoEYS CSV template · UTF-8 BOM · Khmer gender (ប្រុស / ស្រី) · DOB (DD/MM/YYYY) · Grade (ថ្នាក់ទី 7–12) · Stream for Grades 11–12.
+            </p>
+          </div>
+
+          <div className="flex flex-wrap items-center gap-2 shrink-0">
+            <button
+              type="button"
+              onClick={handleDownloadSlpCsv}
+              className="inline-flex items-center gap-1.5 rounded-lg bg-[#721821] px-3.5 py-2 text-xs font-semibold text-white hover:bg-[#5B1118] whitespace-nowrap"
+            >
+              <Download className="h-3.5 w-3.5" />
+              Download SLP CSV ({slpExport.dataRows.length.toLocaleString()})
+            </button>
+            <button
+              type="button"
+              onClick={() => {
+                if (slpExport.dataRows.length === 0) {
+                  onToast('error', 'No students match the selected SLP EdTech filters.');
+                  return;
+                }
+                downloadWorkbook(`${slpFileBase}.xlsx`, [
+                  { name: 'SLP_Students', rows: slpExport.rows },
+                ]);
+                onToast(
+                  'success',
+                  `Downloaded ${slpExport.dataRows.length.toLocaleString()} students in Excel (.xlsx)`
+                );
+              }}
+              className="inline-flex items-center gap-1.5 rounded-lg border border-[#DFCEB8] bg-white px-3 py-2 text-xs font-semibold text-[#4A2520] hover:bg-[#FAF5EC] whitespace-nowrap"
+            >
+              <FileSpreadsheet className="h-3.5 w-3.5" />
+              .xlsx
+            </button>
+            <button
+              type="button"
+              disabled={Boolean(exportingSheet) || slpExport.dataRows.length === 0}
+              onClick={() =>
+                handleExportToGoogleSheet('SLP EdTech Students', [
+                  { name: 'SLP_Students', rows: slpExport.rows },
+                ])
+              }
+              className="inline-flex items-center gap-1.5 rounded-lg border border-[#C9A875] bg-[#FDF9F2] px-3 py-2 text-xs font-semibold text-[#721821] hover:bg-[#F5ECE0] disabled:opacity-50 whitespace-nowrap"
+            >
+              <ExternalLink className="h-3.5 w-3.5" />
+              {exportingSheet === 'SLP EdTech Students' ? 'Creating...' : 'Google Sheet'}
+            </button>
+          </div>
+        </div>
+
+        <div className="p-4 space-y-3">
+          <div className="flex flex-wrap items-center justify-between gap-3">
+            <div className="flex flex-wrap items-center gap-3">
+              <div className="inline-flex rounded-lg border border-[#E6DAC8] bg-[#F2ECE2] p-0.5">
+                <button
+                  type="button"
+                  onClick={() => setSlpStatusFilter('ALL')}
+                  className={`rounded-md px-3 py-1 text-xs font-semibold transition-colors ${
+                    slpStatusFilter === 'ALL'
+                      ? 'bg-white text-[#721821] shadow-sm'
+                      : 'text-[#6A564D]'
+                  }`}
+                >
+                  All Students ({slpExport.totalStudents.toLocaleString()})
+                </button>
+                <button
+                  type="button"
+                  onClick={() => setSlpStatusFilter('ACTIVE')}
+                  className={`rounded-md px-3 py-1 text-xs font-semibold transition-colors ${
+                    slpStatusFilter === 'ACTIVE'
+                      ? 'bg-white text-[#721821] shadow-sm'
+                      : 'text-[#6A564D]'
+                  }`}
+                >
+                  Active Only ({slpExport.activeCount.toLocaleString()})
+                </button>
+              </div>
+
+              <select
+                value={slpGradeFilter === 'ALL' ? 'ALL' : String(slpGradeFilter)}
+                onChange={(e) =>
+                  setSlpGradeFilter(e.target.value === 'ALL' ? 'ALL' : Number(e.target.value))
+                }
+                className="rounded-lg border border-[#E3D5C1] bg-white px-3 py-1.5 text-xs font-semibold text-[#4A2520]"
+              >
+                <option value="ALL">All Grades (7–12)</option>
+                {[7, 8, 9, 10, 11, 12].map((g) => (
+                  <option key={g} value={String(g)}>
+                    Grade {g} ({slpExport.gradeCounts[g] ?? 0})
+                  </option>
+                ))}
+              </select>
+            </div>
+
+            <div className="flex flex-wrap items-center gap-3 text-[11px] text-[#7A6258] tabular-nums">
+              {slpExport.inactiveCount > 0 && slpStatusFilter === 'ALL' && (
+                <span>Inactive/Transferred included: <strong className="text-[#4A2520]">{slpExport.inactiveCount}</strong></span>
+              )}
+              {slpExport.missingDobCount > 0 && (
+                <span className="text-amber-700 font-medium">
+                  Missing DOB: {slpExport.missingDobCount}
+                </span>
+              )}
+              {slpExport.singleWordNameCount > 0 && (
+                <span className="text-amber-700 font-medium">
+                  Single-word names (check Last/First): {slpExport.singleWordNameCount}
+                </span>
+              )}
+              {slpExport.missingStreamCount > 0 && (
+                <span className="text-amber-700 font-medium">
+                  Grade 11–12 missing stream: {slpExport.missingStreamCount}
+                </span>
+              )}
+            </div>
+          </div>
+
+          {/* Exact template preview (first 5 rows) */}
+          <div className="overflow-x-auto rounded-lg border border-[#E8DAC6]">
+            <table className="w-full min-w-[780px] text-left text-xs">
+              <thead className="bg-[#FDF9F3] border-b border-[#E8DAC6] text-[11px] font-semibold text-[#59131A]">
+                <tr>
+                  {SLP_EDTECH_HEADERS.map((h) => (
+                    <th key={h} className="px-2.5 py-2 whitespace-nowrap">
+                      {h}
+                    </th>
+                  ))}
+                </tr>
+              </thead>
+              <tbody className="divide-y divide-[#F0E6D8] text-[#2B1512]">
+                {slpExport.dataRows.length === 0 ? (
+                  <tr>
+                    <td colSpan={8} className="px-3 py-4 text-center text-[#7A6258]">
+                      No students match the selected filter.
+                    </td>
+                  </tr>
+                ) : (
+                  slpExport.dataRows.slice(0, 5).map((row, idx) => (
+                    <tr key={`${row[0]}-${idx}`} className="hover:bg-[#FAF5EC]/60">
+                      {row.map((cell, cIdx) => (
+                        <td
+                          key={cIdx}
+                          className={`px-2.5 py-1.5 whitespace-nowrap ${
+                            cIdx === 0 || cIdx === 4 ? 'font-mono text-[11px] tabular-nums' : ''
+                          } ${!cell && (cIdx === 1 || cIdx === 2) ? 'bg-amber-50 text-amber-700' : ''}`}
+                        >
+                          {cell || <span className="text-[#B8A89C]">—</span>}
+                        </td>
+                      ))}
+                    </tr>
+                  ))
+                )}
+              </tbody>
+            </table>
+          </div>
+          {slpExport.dataRows.length > 5 && (
+            <p className="text-[11px] text-[#7A6258]">
+              Previewing first 5 of <strong>{slpExport.dataRows.length.toLocaleString()}</strong> rows in exact MoEYS SLP EdTech CSV format.
+            </p>
+          )}
+        </div>
+      </section>
+
       {/* Full JSON Backup / Restore Card */}
       <section className="rounded-xl border border-[#D4A56A]/70 bg-[#FFFCF6] p-5 flex flex-wrap items-center justify-between gap-4">
         <div className="space-y-1.5 max-w-2xl">
@@ -960,6 +1171,18 @@ export function ImportExportHubView({
                     <ExternalLink className="h-3.5 w-3.5" />
                     {exportingSheet === card.sheetName ? '...' : 'Google Sheet'}
                   </button>
+
+                  {card.key === 'students' && (
+                    <button
+                      type="button"
+                      onClick={handleDownloadSlpCsv}
+                      className="inline-flex items-center gap-1.5 rounded-lg border border-[#721821]/40 bg-[#FAF1F2] px-2.5 py-1.5 text-xs font-semibold text-[#721821] hover:bg-[#F3E2E4] whitespace-nowrap shrink-0"
+                      title="Export students using exact MoEYS SLP EdTech CSV template"
+                    >
+                      <Download className="h-3.5 w-3.5" />
+                      SLP CSV
+                    </button>
+                  )}
                 </div>
               </div>
             </section>

@@ -201,7 +201,7 @@ function timestampToIso(raw: unknown, fallback: string): string {
 function mapPeriodNumberToCode(raw: unknown): PeriodCode {
   if (typeof raw === 'string') {
     const up = raw.trim().toUpperCase();
-    if (['M1', 'M2', 'M3', 'M4', 'M5', 'A1', 'A2'].includes(up)) return up as PeriodCode;
+    if (['M1', 'M2', 'M3', 'M4', 'M5', 'A1', 'A2', 'A3'].includes(up)) return up as PeriodCode;
   }
   const n = Number(raw);
   switch (n) {
@@ -219,6 +219,8 @@ function mapPeriodNumberToCode(raw: unknown): PeriodCode {
       return 'A1';
     case 7:
       return 'A2';
+    case 8:
+      return 'A3';
     default:
       return 'M1';
   }
@@ -463,7 +465,7 @@ export function parseJsonBackup(
         grade,
         section: String(c.section ?? classCode.replace(/^\d+/, '')).trim() || 'A',
         track,
-        shift: (grade <= 9 ? 'AM' : 'BOTH') as SchoolClass['shift'],
+        shift: 'BOTH' as SchoolClass['shift'],
         status: 'ACTIVE' as const,
         homeroomTeacherId: String(c.homeroomTeacherId ?? '').trim(),
         maxStudents: Math.max(45, Number(c.studentCount) || 45),

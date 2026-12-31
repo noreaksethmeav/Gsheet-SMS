@@ -694,7 +694,7 @@ export function parseSchoolDatabaseTabs(
         grade: primaryGrade,
         workingDays: (parseList(r[17]) as DayOfWeek[]).filter(Boolean).length
           ? ((parseList(r[17]) as DayOfWeek[]).filter(Boolean))
-          : ['Mon', 'Tue', 'Wed', 'Thu', 'Fri'],
+          : ['Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat'],
         shift: ((r[18] ?? 'BOTH').toUpperCase() as ShiftType) || 'BOTH',
         maxWeeklyHours: Number(r[19]) || 18,
         manualLock: parseBool(r[20], false),
@@ -727,7 +727,9 @@ export function parseSchoolDatabaseTabs(
       email: (r[4] ?? '').trim(),
       homeroomClass: (r[7] ?? '').trim().toUpperCase(),
       grade: Number(r[8]) || 10,
-      workingDays: (parseList(r[9]) as DayOfWeek[]).filter(Boolean),
+      workingDays: (parseList(r[9]) as DayOfWeek[]).filter(Boolean).length
+        ? (parseList(r[9]) as DayOfWeek[]).filter(Boolean)
+        : ['Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat'],
       shift: ((r[10] ?? 'BOTH').toUpperCase() as ShiftType) || 'BOTH',
       maxWeeklyHours: Number(r[11]) || 18,
       manualLock: parseBool(r[12], false),
@@ -770,19 +772,21 @@ export function parseSchoolDatabaseTabs(
         !sc.academicYear.toLowerCase().includes('max score')
     );
 
-  const timetable: TimetableSlot[] = dataRows(byTab.Timetable).map((r) => ({
-    semester: Number(r[0]) === 2 ? 2 : 1,
-    id: (r[1] ?? '').trim(),
-    classCode: (r[2] ?? '').trim().toUpperCase(),
-    subjectCode: (r[3] ?? '').trim().toLowerCase(),
-    teacherId: (r[4] ?? '').trim(),
-    day: ((r[5] ?? 'Mon') as DayOfWeek) || 'Mon',
-    period: ((r[6] ?? 'M1') as PeriodCode) || 'M1',
-    roomId: (r[7] ?? '').trim(),
-    duration: Number(r[8]) === 2 ? 2 : 1,
-    isPinned: parseBool(r[9], false),
-    isManualLock: parseBool(r[10], false),
-  }));
+  const timetable: TimetableSlot[] = dataRows(byTab.Timetable)
+    .map((r) => ({
+      semester: (Number(r[0]) === 2 ? 2 : 1) as 1 | 2,
+      id: (r[1] ?? '').trim(),
+      classCode: (r[2] ?? '').trim().toUpperCase(),
+      subjectCode: (r[3] ?? '').trim().toLowerCase(),
+      teacherId: (r[4] ?? '').trim(),
+      day: ((r[5] ?? 'Mon').trim() as DayOfWeek) || 'Mon',
+      period: ((r[6] ?? 'M1').trim().toUpperCase() as PeriodCode) || 'M1',
+      roomId: (r[7] ?? '').trim(),
+      duration: (Number(r[8]) === 2 ? 2 : 1) as 1 | 2,
+      isPinned: parseBool(r[9], false),
+      isManualLock: parseBool(r[10], false),
+    }))
+    .filter((sl) => Boolean(sl.id) && isValidClassCode(sl.classCode) && Boolean(sl.subjectCode));
 
   const attendance: AttendanceRecord[] = dataRows(byTab.Attendance).map((r) => ({
     date: (r[0] ?? '').trim(),
@@ -805,7 +809,7 @@ export function parseSchoolDatabaseTabs(
       : DEFAULT_CONFIG.academicYears,
     activeSemester: Number(cfgMap.activeSemester) === 2 ? 2 : 1,
     lockedTerms: cfgMap.lockedTerms ? parseList(cfgMap.lockedTerms) : [],
-    morningPeriods: Number(cfgMap.morningPeriods) === 4 ? 4 : 5,
+    morningPeriods: Number(cfgMap.morningPeriods) === 5 ? 5 : 4,
     labRooms: cfgMap.labRooms ? parseList(cfgMap.labRooms) : DEFAULT_CONFIG.labRooms,
     allowSplit2h: cfgMap.allowSplit2h ? parseBool(cfgMap.allowSplit2h, true) : DEFAULT_CONFIG.allowSplit2h,
     restrictIctToHighSchool: cfgMap.restrictIctToHighSchool
@@ -853,7 +857,7 @@ export function parseSchoolDatabaseTabs(
       grade,
       section,
       track: inferTrackForMissing(code, grade),
-      shift: grade <= 9 ? 'AM' : 'BOTH',
+      shift: 'BOTH',
       status: 'ACTIVE',
       homeroomTeacherId: '',
       maxStudents: 45,

@@ -1239,7 +1239,7 @@ export function TeachersStaffView({
                     <input
                       type="number"
                       min={1}
-                      max={34}
+                      max={39}
                       value={editing.maxWeeklyHours}
                       onChange={(e) =>
                         setEditing({ ...editing, maxWeeklyHours: Number(e.target.value) || 18 })

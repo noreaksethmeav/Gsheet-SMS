@@ -1,7 +1,15 @@
 import { DAYS_OF_WEEK, PERIOD_META } from '../constants/moeys';
-import { normalizeClassCode, normalizeSubjectCode } from './teacherSync';
+import { getClassCurriculum } from './analytics';
+import {
+  findLinkedAccountsForTeacher,
+  normalizeClassCode,
+  normalizeClassList,
+  normalizeSubjectClassMap,
+  normalizeSubjectCode,
+} from './teacherSync';
 import type {
   CurriculumProfile,
+  DailyComplianceEntry,
   DayOfWeek,
   FeasibilityAudit,
   FeasibilityIssue,
@@ -12,29 +20,80 @@ import type {
   TeacherProfile,
   TimetableRunResult,
   TimetableSlot,
+  UserAccountRecord,
 } from '../types/school';
 
 const HEAVY_SUBJECTS = new Set(['khmer', 'math', 'physics', 'chemistry', 'biology']);
+const AFTERNOON_PREFERRED_SUBJECTS = new Set(['pe', 'art', 'home_ec', 'agriculture', 'ict']);
+const AFTERNOON_OK_SUBJECTS = new Set([
+  'history',
+  'geography',
+  'morals',
+  'earth',
+  'economics',
+  'english',
+]);
 
-/** Get ordered period codes for a shift respecting morningPeriods config (4 or 5) */
+/** School daily & weekly hour policy */
+export const WEEKDAY_MIN_HOURS = 4;
+export const WEEKDAY_MAX_HOURS = 6;
+export const SATURDAY_MIN_HOURS = 3;
+export const SATURDAY_MAX_HOURS = 4;
+export const WEEKLY_MIN_TARGET = WEEKDAY_MIN_HOURS * 5 + SATURDAY_MIN_HOURS; // 23h
+export const WEEKLY_MAX_TARGET = WEEKDAY_MAX_HOURS * 5 + SATURDAY_MAX_HOURS; // 34h
+
+export function getDailyMinHours(day: DayOfWeek): number {
+  return day === 'Sat' ? SATURDAY_MIN_HOURS : WEEKDAY_MIN_HOURS;
+}
+
+export function getDailyMaxHours(day: DayOfWeek): number {
+  return day === 'Sat' ? SATURDAY_MAX_HOURS : WEEKDAY_MAX_HOURS;
+}
+
+/**
+ * Saturday policy: Morning M1–M4 ONLY (07:00–11:00).
+ * Saturday M5 and afternoon periods (A1–A2) are permanently closed.
+ */
+export function isPeriodClosedOnDay(day: DayOfWeek, period: PeriodCode): boolean {
+  if (day !== 'Sat') return false;
+  return period === 'M5' || PERIOD_META[period].shift === 'PM';
+}
+
+/** Get ordered period codes for a shift respecting morningPeriods config (official 4 = 07:00–11:00) */
 export function getPeriodsForShift(
   shift: 'AM' | 'PM' | 'BOTH',
   morningPeriods: 4 | 5
 ): PeriodCode[] {
   const am: PeriodCode[] = morningPeriods === 5 ? ['M1', 'M2', 'M3', 'M4', 'M5'] : ['M1', 'M2', 'M3', 'M4'];
-  const pm: PeriodCode[] = ['A1', 'A2'];
+  const pm: PeriodCode[] = ['A1', 'A2', 'A3'];
   if (shift === 'AM') return am;
   if (shift === 'PM') return pm;
   return [...am, ...pm];
 }
 
-/** Open weekly slot count for a shift (Saturday afternoon is always FREE) */
+/** Open weekly slot count for a shift (Sat locked to M1–M4; PM = A1–A3 where A3 is last resort) */
 export function getShiftWeeklyCapacity(shift: 'AM' | 'PM' | 'BOTH', morningPeriods: 4 | 5): number {
-  const amCount = morningPeriods * 6; // Mon-Sat AM
-  const pmCount = 2 * 5; // Mon-Fri PM (Sat PM closed!)
-  if (shift === 'AM') return amCount;
-  if (shift === 'PM') return pmCount;
-  return amCount + pmCount;
+  const amWeekday = morningPeriods * 5; // Mon–Fri AM
+  const amSaturday = Math.min(morningPeriods, 4); // Sat M1–M4 only
+  const pmWeekday = 3 * 5; // Mon–Fri PM (14:00–17:00, A3 last resort; Sat PM closed)
+  if (shift === 'AM') return amWeekday + amSaturday;
+  if (shift === 'PM') return pmWeekday;
+  return amWeekday + amSaturday + pmWeekday;
+}
+
+/**
+ * In this 2-shift school (AM 07:00–11:00 + PM 14:00–17:00), classes saved as legacy 'AM'
+ * (only 24h/wk open) automatically open Afternoon A1–A3 when their weekly curriculum exceeds AM capacity.
+ */
+export function getEffectiveClassShift(
+  cls: Pick<SchoolClass, 'shift'>,
+  demandHours: number,
+  morningPeriods: 4 | 5
+): 'AM' | 'PM' | 'BOTH' {
+  if (cls.shift === 'AM' && demandHours > getShiftWeeklyCapacity('AM', morningPeriods)) {
+    return 'BOTH';
+  }
+  return cls.shift;
 }
 
 /** Return allowed consecutive period pair for a 2h block (never crossing lunch!) */
@@ -44,10 +103,28 @@ function getNextPeriodInSameShift(p: PeriodCode, morningPeriods: 4 | 5): PeriodC
   const idxAM = orderAM.indexOf(p);
   if (idxAM >= 0 && idxAM < orderAM.length - 1) return orderAM[idxAM + 1];
   if (p === 'A1') return 'A2';
+  if (p === 'A2') return 'A3';
   return null;
 }
 
-function getCoveredPeriods(slot: { period: PeriodCode; duration: 1 | 2 }, morningPeriods: 4 | 5): PeriodCode[] {
+/**
+ * Legacy CSV/Sheet imports omitted 'Sat'; treat the exact 5-day default (Mon–Fri)
+ * as including Saturday M1–M4 while preserving any intentional custom working-day patterns.
+ */
+function getEffectiveTeacherWorkingDays(teacher: TeacherProfile): DayOfWeek[] {
+  const days = teacher.workingDays ?? [];
+  if (days.length === 0) return [...DAYS_OF_WEEK];
+  const isLegacyMonFri =
+    days.length === 5 &&
+    !days.includes('Sat') &&
+    (['Mon', 'Tue', 'Wed', 'Thu', 'Fri'] as DayOfWeek[]).every((d) => days.includes(d));
+  return isLegacyMonFri ? [...DAYS_OF_WEEK] : days;
+}
+
+export function getCoveredPeriods(
+  slot: { period: PeriodCode; duration: 1 | 2 },
+  morningPeriods: 4 | 5
+): PeriodCode[] {
   if (slot.duration === 1) return [slot.period];
   const next = getNextPeriodInSameShift(slot.period, morningPeriods);
   return next ? [slot.period, next] : [slot.period];
@@ -62,6 +139,129 @@ function splitHoursToBlocks(hours: number): Array<1 | 2> {
   }
   if (rem === 1) blocks.push(1);
   return blocks;
+}
+
+/**
+ * Reconcile active Teachers, linked User Accounts, and active Classes into a single
+ * authoritative (classCode|subjectCode) -> TeacherProfile map.
+ * Supports multi-subject teachers via subjectClassMap and ignores inactive teachers.
+ */
+export function buildEffectiveTeacherLookup(params: {
+  classes: SchoolClass[];
+  subjects: SubjectDef[];
+  teachers: TeacherProfile[];
+  accounts?: UserAccountRecord[];
+}): {
+  teacherLookup: Map<string, TeacherProfile>;
+  teacherPairs: Map<string, Array<{ classCode: string; subjectCode: string }>>;
+  activeTeachers: TeacherProfile[];
+  syncedPairsCount: number;
+} {
+  const { classes, subjects, teachers, accounts = [] } = params;
+  const activeClassCodes = new Set(
+    classes.filter((c) => c.status === 'ACTIVE').map((c) => normalizeClassCode(c.classCode))
+  );
+  const activeTeachers = teachers.filter((t) => t.status !== 'inactive');
+  const teacherLookup = new Map<string, TeacherProfile>();
+  const teacherPairs = new Map<string, Array<{ classCode: string; subjectCode: string }>>();
+  let syncedPairsCount = 0;
+
+  for (const teacher of activeTeachers) {
+    const { activeAccount, preAuthAccount } =
+      accounts.length > 0
+        ? findLinkedAccountsForTeacher(teacher, accounts)
+        : { activeAccount: null, preAuthAccount: null };
+    const linked = activeAccount ?? preAuthAccount;
+
+    // Build effective subject -> classCodes map by merging TeacherProfile + linked Account
+    const tMap = normalizeSubjectClassMap(teacher.subjectClassMap, subjects, activeClassCodes);
+    const aMap = normalizeSubjectClassMap(linked?.subjectClassMap, subjects, activeClassCodes);
+    const mergedMap = new Map<string, Set<string>>();
+
+    const addPair = (subRaw: string, classRaw: string) => {
+      const subCode = normalizeSubjectCode(subRaw, subjects);
+      const classCode = normalizeClassCode(classRaw);
+      if (!subCode || !classCode || !activeClassCodes.has(classCode)) return;
+      if (!mergedMap.has(subCode)) mergedMap.set(subCode, new Set());
+      mergedMap.get(subCode)!.add(classCode);
+    };
+
+    for (const [subCode, clsList] of Object.entries(tMap)) {
+      for (const c of clsList) addPair(subCode, c);
+    }
+    for (const [subCode, clsList] of Object.entries(aMap)) {
+      for (const c of clsList) addPair(subCode, c);
+    }
+
+    // Legacy single-subject fallback (and account fallback if teacher.teachingClasses empty)
+    const fallbackClasses = normalizeClassList(
+      teacher.teachingClasses.length > 0
+        ? teacher.teachingClasses
+        : linked?.assignedClasses ?? [],
+      activeClassCodes
+    );
+    const fallbackSubjects = Array.from(
+      new Set(
+        [
+          ...(teacher.subject ? [teacher.subject] : []),
+          ...(Object.keys(tMap).length === 0 && linked?.assignedSubjects?.length
+            ? linked.assignedSubjects
+            : []),
+          ...(Object.keys(tMap).length === 0 && linked?.assignedSubject
+            ? [linked.assignedSubject]
+            : []),
+        ]
+          .map((s) => normalizeSubjectCode(s, subjects))
+          .filter(Boolean)
+      )
+    );
+
+    if (mergedMap.size === 0 && fallbackClasses.length > 0 && fallbackSubjects.length > 0) {
+      // Only map fallback subjects safely to classes if teacher has no explicit subjectClassMap
+      for (const subCode of fallbackSubjects) {
+        for (const c of fallbackClasses) addPair(subCode, c);
+      }
+    } else if (fallbackSubjects.length === 1 && fallbackClasses.length > 0) {
+      // Keep teacher.teachingClasses synced even when a partial subjectClassMap exists for a single subject
+      for (const c of fallbackClasses) addPair(fallbackSubjects[0], c);
+    }
+
+    const pairsForTeacher: Array<{ classCode: string; subjectCode: string }> = [];
+    for (const [subjectCode, clsSet] of mergedMap.entries()) {
+      const sortedClasses = Array.from(clsSet).sort((a, b) =>
+        a.localeCompare(b, undefined, { numeric: true })
+      );
+      for (const classCode of sortedClasses) {
+        pairsForTeacher.push({ classCode, subjectCode });
+        const key = `${classCode}|${subjectCode}`;
+        if (!teacherLookup.has(key)) {
+          teacherLookup.set(key, teacher);
+          syncedPairsCount++;
+        }
+      }
+    }
+    teacherPairs.set(teacher.teacherId, pairsForTeacher);
+  }
+
+  return { teacherLookup, teacherPairs, activeTeachers, syncedPairsCount };
+}
+
+/** Resolve effective curriculum hours for a class honoring CL1/CL2/CL3 overrides */
+function getEffectiveClassSubjects(
+  cls: SchoolClass,
+  curriculum: CurriculumProfile[],
+  subjects: SubjectDef[],
+  config: SchoolConfig
+): Array<{ subject: SubjectDef; weeklyHours: number }> {
+  return getClassCurriculum(cls, curriculum, subjects)
+    .filter((item) => {
+      if (item.weeklyHours <= 0) return false;
+      if (config.restrictIctToHighSchool && item.subject.code === 'ict' && cls.grade < 10) {
+        return false;
+      }
+      return true;
+    })
+    .map((item) => ({ subject: item.subject, weeklyHours: item.weeklyHours }));
 }
 
 interface WorkloadBlock {
@@ -81,29 +281,27 @@ function buildWorkloads(params: {
   subjects: SubjectDef[];
   curriculum: CurriculumProfile[];
   teachers: TeacherProfile[];
+  accounts?: UserAccountRecord[];
   config: SchoolConfig;
   existingPinned: TimetableSlot[];
-}): { blocks: WorkloadBlock[]; unassignedWarnings: FeasibilityIssue[] } {
-  const { classes, subjects, curriculum, teachers, config, existingPinned } = params;
+}): {
+  blocks: WorkloadBlock[];
+  unassignedWarnings: FeasibilityIssue[];
+  activeTeacherCount: number;
+  syncedPairsCount: number;
+  teacherPairs: Map<string, Array<{ classCode: string; subjectCode: string }>>;
+  activeTeachers: TeacherProfile[];
+} {
+  const { classes, subjects, curriculum, teachers, accounts, config, existingPinned } = params;
   const activeClasses = classes.filter((c) => c.status === 'ACTIVE');
-  const subMap = new Map(subjects.map((s) => [s.code, s]));
 
-  // Map (classCode|subjectCode) -> teacherId
-  const teacherLookup = new Map<string, TeacherProfile>();
-  for (const t of teachers) {
-    const tSub = normalizeSubjectCode(t.subject, subjects);
-    for (const c of t.teachingClasses) {
-      const code = normalizeClassCode(c);
-      if (!teacherLookup.has(`${code}|${tSub}`)) {
-        teacherLookup.set(`${code}|${tSub}`, t);
-      }
-    }
-  }
+  const { teacherLookup, teacherPairs, activeTeachers, syncedPairsCount } =
+    buildEffectiveTeacherLookup({ classes, subjects, teachers, accounts });
 
   // Track already-pinned hours per class|subject
   const pinnedHours = new Map<string, number>();
   for (const sl of existingPinned) {
-    const k = `${sl.classCode}|${sl.subjectCode}`;
+    const k = `${normalizeClassCode(sl.classCode)}|${normalizeSubjectCode(sl.subjectCode, subjects)}`;
     pinnedHours.set(k, (pinnedHours.get(k) ?? 0) + sl.duration);
   }
 
@@ -111,32 +309,37 @@ function buildWorkloads(params: {
   const unassignedWarnings: FeasibilityIssue[] = [];
 
   for (const cls of activeClasses) {
-    const profs = curriculum.filter(
-      (p) => p.grade === cls.grade && p.track === cls.track && p.isEnabled && p.weeklyHours > 0
-    );
-    for (const p of profs) {
-      const sub = subMap.get(p.subjectCode);
-      if (!sub || !sub.isActive) continue;
-      if (config.restrictIctToHighSchool && sub.code === 'ict' && cls.grade < 10) continue;
+    const cc = normalizeClassCode(cls.classCode);
+    const profs = getEffectiveClassSubjects(cls, curriculum, subjects, config);
+    const demandHours = profs.reduce((sum, item) => sum + item.weeklyHours, 0);
+    const effShift = getEffectiveClassShift(cls, demandHours, config.morningPeriods);
 
-      const key = `${cls.classCode}|${sub.code}`;
+    for (const { subject: sub, weeklyHours } of profs) {
+      const key = `${cc}|${sub.code}`;
       const teacher = teacherLookup.get(key);
       if (!teacher) {
         unassignedWarnings.push({
           id: `unassigned-${key}`,
           severity: 'warning',
           category: 'CURRICULUM',
+          code: 'UNASSIGNED_SINGLE',
+          params: {
+            classCode: cls.classCode,
+            subject: sub.englishName,
+            hours: weeklyHours,
+            grade: cls.grade,
+          },
           title: `No teacher assigned for ${cls.classCode} — ${sub.englishName}`,
-          detail: `${p.weeklyHours}h/week required by Grade ${cls.grade} ${cls.track} profile, but no teacher lists this class & subject.`,
-          suggestion: 'Assign a teacher in Menu 6 (Teachers & Staff) before generating.',
+          detail: `${weeklyHours}h/week required by Grade ${cls.grade} ${cls.track} profile, but no active teacher/account lists this class & subject.`,
+          suggestion: 'Assign a teacher in Teachers & Staff (auto-syncs with Accounts).',
           affectedId: cls.classCode,
         });
         continue;
       }
-      if (teacher.manualLock) continue; // manual-locked teacher slots are respected as immovable
+      if (teacher.manualLock) continue; // manual-locked teacher slots are immovable
 
       const alreadyPinned = pinnedHours.get(key) ?? 0;
-      const remaining = Math.max(0, p.weeklyHours - alreadyPinned);
+      const remaining = Math.max(0, weeklyHours - alreadyPinned);
       if (remaining === 0) continue;
 
       const chunks = splitHoursToBlocks(remaining);
@@ -146,7 +349,7 @@ function buildWorkloads(params: {
           id: `${cls.classCode}-${sub.code}-${idx}`,
           classCode: cls.classCode,
           grade: cls.grade,
-          classShift: cls.shift,
+          classShift: effShift,
           subjectCode: sub.code,
           teacherId: teacher.teacherId,
           requiresLab: needsLab,
@@ -157,77 +360,193 @@ function buildWorkloads(params: {
     }
   }
 
-  return { blocks, unassignedWarnings };
+  return {
+    blocks,
+    unassignedWarnings,
+    activeTeacherCount: activeTeachers.length,
+    syncedPairsCount,
+    teacherPairs,
+    activeTeachers,
+  };
+}
+
+/**
+ * Compute per-class daily hours and flag days outside policy:
+ * Mon–Fri: 4–6h, Saturday: 3–4h.
+ */
+export function computeClassDailyCompliance(
+  classes: SchoolClass[],
+  slots: TimetableSlot[]
+): DailyComplianceEntry[] {
+  const activeClasses = classes
+    .filter((c) => c.status === 'ACTIVE')
+    .sort((a, b) => {
+      if (a.grade !== b.grade) return a.grade - b.grade;
+      return a.classCode.localeCompare(b.classCode, undefined, { numeric: true });
+    });
+
+  const byClass = new Map<string, Record<DayOfWeek, number>>();
+  for (const c of activeClasses) {
+    byClass.set(c.classCode, { Mon: 0, Tue: 0, Wed: 0, Thu: 0, Fri: 0, Sat: 0 });
+  }
+  for (const sl of slots) {
+    const rec = byClass.get(sl.classCode);
+    if (rec && sl.day in rec) {
+      rec[sl.day] += sl.duration;
+    }
+  }
+
+  return activeClasses.map((cls) => {
+    const days = byClass.get(cls.classCode)!;
+    const underDays: DayOfWeek[] = [];
+    const overDays: DayOfWeek[] = [];
+    let weeklyTotal = 0;
+
+    for (const d of DAYS_OF_WEEK) {
+      const h = days[d];
+      weeklyTotal += h;
+      const minH = getDailyMinHours(d);
+      const maxH = getDailyMaxHours(d);
+      if (h > maxH) overDays.push(d);
+      else if (h < minH) underDays.push(d);
+    }
+
+    return {
+      classCode: cls.classCode,
+      grade: cls.grade,
+      days,
+      weeklyTotal,
+      underDays,
+      overDays,
+    };
+  });
 }
 
 /**
  * STAGE 1: Pre-Schedule Feasibility Audit (Requirement Guard)
- * Checks Gap A (Shift Capacity), Gap B (Computer Lab Bottleneck),
- * Gap C (Stream Curriculum completeness), Gap D (Teacher Caps & Working-Day Contradictions).
+ * Checks:
+ * - Shift Capacity (Sat locked to M1–M4 only)
+ * - Weekly Curriculum Target (23–34h/week deficit/surplus)
+ * - Computer Lab Bottleneck
+ * - Teacher Working-Day & Weekly Cap Conflicts (multi-subject synced!)
+ * - Pinned Saturday/daily violations
  */
 export function runFeasibilityAudit(params: {
   classes: SchoolClass[];
   subjects: SubjectDef[];
   curriculum: CurriculumProfile[];
   teachers: TeacherProfile[];
+  accounts?: UserAccountRecord[];
   config: SchoolConfig;
   existingPinned: TimetableSlot[];
 }): FeasibilityAudit {
-  const { classes, subjects, curriculum, teachers, config, existingPinned } = params;
+  const { classes, subjects, curriculum, teachers, accounts, config, existingPinned } = params;
   const activeClasses = classes.filter((c) => c.status === 'ACTIVE');
-  const subMap = new Map(subjects.map((s) => [s.code, s]));
+  const classMap = new Map(activeClasses.map((c) => [c.classCode, c]));
   const issues: FeasibilityIssue[] = [];
 
-  // Gap A: Class Shift Capacity vs Demand
+  let weeklyDeficitCount = 0;
+  let weeklySurplusCount = 0;
+
+  // 1. Class Shift Capacity + Weekly Curriculum Target (23–34h)
   const classLoads = activeClasses.map((cls) => {
-    const profs = curriculum.filter(
-      (p) => p.grade === cls.grade && p.track === cls.track && p.isEnabled && p.weeklyHours > 0
-    );
-    const demandHours = profs.reduce((sum, p) => {
-      if (config.restrictIctToHighSchool && p.subjectCode === 'ict' && cls.grade < 10) return sum;
-      return sum + p.weeklyHours;
-    }, 0);
-    const supplyHours = getShiftWeeklyCapacity(cls.shift, config.morningPeriods);
+    const effSubs = getEffectiveClassSubjects(cls, curriculum, subjects, config);
+    const demandHours = effSubs.reduce((sum, item) => sum + item.weeklyHours, 0);
+    const effShift = getEffectiveClassShift(cls, demandHours, config.morningPeriods);
+    const supplyHours = getShiftWeeklyCapacity(effShift, config.morningPeriods);
+    const effectiveMaxHours = Math.min(supplyHours, WEEKLY_MAX_TARGET);
     const overloaded = demandHours > supplyHours;
+
+    let weeklyStatus: 'ok' | 'deficit' | 'surplus' = 'ok';
+    let weeklyDiff = 0;
+
     if (overloaded) {
       issues.push({
         id: `cap-${cls.classCode}`,
         severity: 'error',
         category: 'SHIFT_CAPACITY',
+        code: 'SHIFT_CAPACITY',
+        params: {
+          classCode: cls.classCode,
+          demand: demandHours,
+          supply: supplyHours,
+          shift: cls.shift,
+          morningPeriods: config.morningPeriods,
+        },
         title: `${cls.classCode} shift capacity deficit (${demandHours}h > ${supplyHours}h)`,
-        detail: `${cls.shift} shift with ${config.morningPeriods} morning periods/day only provides ${supplyHours} open hours/week.`,
+        detail: `${cls.shift} shift with ${config.morningPeriods} weekday morning periods (Sat M1–M4) provides ${supplyHours} open hours/week.`,
         suggestion:
           config.morningPeriods === 4
-            ? 'Switch Morning shift to 5 periods/day (30h/wk), change class to BOTH shifts, or trim subject hours.'
-            : 'Change class shift to BOTH (34h/wk) or reduce weekly subject hours in Curriculum Profiles.',
+            ? 'Switch Morning shift to 5 periods/day (29h/wk), change class to BOTH shifts, or trim subject hours.'
+            : 'Change class shift to BOTH (39h open / 34h capped) or reduce weekly subject hours in Curriculum Profiles.',
         affectedId: cls.classCode,
       });
     }
+
+    if (demandHours > WEEKLY_MAX_TARGET) {
+      weeklyStatus = 'surplus';
+      weeklyDiff = demandHours - WEEKLY_MAX_TARGET;
+      weeklySurplusCount++;
+      issues.push({
+        id: `surplus-${cls.classCode}`,
+        severity: 'error',
+        category: 'CURRICULUM',
+        code: 'WEEKLY_SURPLUS',
+        params: {
+          classCode: cls.classCode,
+          demand: demandHours,
+          diff: weeklyDiff,
+          max: effectiveMaxHours,
+        },
+        title: `${cls.classCode} exceeds weekly max (${demandHours}h > 34h · +${weeklyDiff}h surplus)`,
+        detail: 'Daily policy caps classes at 6h Mon–Fri and 4h Saturday (max 34h/week).',
+        suggestion: `Reduce ${weeklyDiff}h/week in Curriculum Profiles for ${cls.classCode}.`,
+        affectedId: cls.classCode,
+      });
+    } else if (demandHours < WEEKLY_MIN_TARGET) {
+      weeklyStatus = 'deficit';
+      weeklyDiff = WEEKLY_MIN_TARGET - demandHours;
+      weeklyDeficitCount++;
+      issues.push({
+        id: `deficit-${cls.classCode}`,
+        severity: 'warning',
+        category: 'CURRICULUM',
+        code: 'WEEKLY_DEFICIT',
+        params: {
+          classCode: cls.classCode,
+          demand: demandHours,
+          diff: weeklyDiff,
+        },
+        title: `${cls.classCode} below weekly target (${demandHours}h < 23h · -${weeklyDiff}h deficit)`,
+        detail: 'To reach 4–6h Mon–Fri and 3–4h Saturday, each class needs at least 23h/week.',
+        suggestion: `Add ${weeklyDiff}h/week in Curriculum Profiles for Grade ${cls.grade} ${cls.track}.`,
+        affectedId: cls.classCode,
+      });
+    }
+
     return {
       classCode: cls.classCode,
       grade: cls.grade,
       track: cls.track,
-      shift: cls.shift,
+      shift: effShift,
       demandHours,
       supplyHours,
       overloaded,
+      weeklyStatus,
+      weeklyDiff,
     };
   });
 
-  // Gap B: Computer Lab Bottleneck
+  // 2. Computer Lab Bottleneck (Sat locked to M1–M4)
   const labHoursPerRoom = getShiftWeeklyCapacity('BOTH', config.morningPeriods);
   const totalLabHoursSupply = config.labRooms.length * labHoursPerRoom;
   let totalLabHoursDemand = 0;
   for (const cls of activeClasses) {
-    const profs = curriculum.filter(
-      (p) => p.grade === cls.grade && p.track === cls.track && p.isEnabled && p.weeklyHours > 0
-    );
-    for (const p of profs) {
-      const sub = subMap.get(p.subjectCode);
-      if (!sub || !sub.requiresLab) continue;
-      if (config.restrictIctToHighSchool && sub.code === 'ict' && cls.grade < 10) continue;
+    const effSubs = getEffectiveClassSubjects(cls, curriculum, subjects, config);
+    for (const { subject: sub, weeklyHours } of effSubs) {
+      if (!sub.requiresLab) continue;
       if (config.allowIctTheoryInHomeroom) continue;
-      totalLabHoursDemand += p.weeklyHours;
+      totalLabHoursDemand += weeklyHours;
     }
   }
   if (totalLabHoursDemand > totalLabHoursSupply) {
@@ -235,52 +554,74 @@ export function runFeasibilityAudit(params: {
       id: 'lab-bottleneck',
       severity: 'error',
       category: 'LAB_CAPACITY',
+      code: 'LAB_CAPACITY',
+      params: {
+        demand: totalLabHoursDemand,
+        supply: totalLabHoursSupply,
+        labs: config.labRooms.length,
+        perRoom: labHoursPerRoom,
+      },
       title: `Computer Lab bottleneck (${totalLabHoursDemand}h needed > ${totalLabHoursSupply}h available)`,
-      detail: `${config.labRooms.length} lab(s) × ${labHoursPerRoom} open hrs/week = ${totalLabHoursSupply} lab-hours max.`,
+      detail: `${config.labRooms.length} lab(s) × ${labHoursPerRoom} open hrs/week (Sat M1–M4) = ${totalLabHoursSupply} lab-hours max.`,
       suggestion:
-        'Enable "Restrict ICT to Grades 10–12", add a 3rd Computer Lab (LAB_3), or allow ICT theory in Homerooms.',
+        'Enable "ICT High School Only", add a 3rd Computer Lab (LAB_3), or allow ICT theory in Homerooms.',
     });
   }
 
-  // Gap D: Teacher Weekly Hour Caps & Working-Day vs Block Count Contradiction
-  const teacherLoads = teachers.map((t) => {
-    const tSub = normalizeSubjectCode(t.subject, subjects);
+  // 3. Build unified multi-subject teacher/account/class sync
+  const {
+    unassignedWarnings,
+    activeTeacherCount,
+    syncedPairsCount,
+    teacherPairs,
+    activeTeachers,
+  } = buildWorkloads({
+    classes,
+    subjects,
+    curriculum,
+    teachers,
+    accounts,
+    config,
+    existingPinned,
+  });
+
+  // 4. Teacher Working-Day Conflicts (multi-subject aware, Sat M1–M4 capped)
+  // School policy: teacher overtime (> maxWeeklyHours) is allowed and is NOT an error/warning.
+  let overtimeTeachersCount = 0;
+  const teacherLoads = activeTeachers.map((t) => {
+    const pairs = teacherPairs.get(t.teacherId) ?? [];
     let assignedHours = 0;
     let assignedBlocks = 0;
-    for (const code of t.teachingClasses) {
-      const cls = activeClasses.find((c) => c.classCode === normalizeClassCode(code));
+    let maxBlocksSingleClass = 0;
+
+    for (const { classCode, subjectCode } of pairs) {
+      const cls = classMap.get(classCode);
       if (!cls) continue;
-      const prof = curriculum.find(
-        (p) => p.grade === cls.grade && p.track === cls.track && p.subjectCode === tSub && p.isEnabled
-      );
-      if (prof && prof.weeklyHours > 0) {
-        if (config.restrictIctToHighSchool && tSub === 'ict' && cls.grade < 10) continue;
-        assignedHours += prof.weeklyHours;
-        assignedBlocks += splitHoursToBlocks(prof.weeklyHours).length;
+      const effSubs = getEffectiveClassSubjects(cls, curriculum, subjects, config);
+      const match = effSubs.find((s) => s.subject.code === subjectCode);
+      if (match && match.weeklyHours > 0) {
+        const blocksCount = splitHoursToBlocks(match.weeklyHours).length;
+        assignedHours += match.weeklyHours;
+        assignedBlocks += blocksCount;
+        maxBlocksSingleClass = Math.max(maxBlocksSingleClass, blocksCount);
       }
     }
-    const availableDays = t.workingDays.length;
-    const periodsPerDayAM = config.morningPeriods;
-    const availableHours = t.workingDays.reduce((sum, d) => {
+
+    const effDays = getEffectiveTeacherWorkingDays(t);
+    const availableDays = effDays.length;
+    const availableHours = effDays.reduce((sum, d) => {
       let hrs = 0;
-      if (t.shift === 'AM' || t.shift === 'BOTH') hrs += periodsPerDayAM;
-      if ((t.shift === 'PM' || t.shift === 'BOTH') && d !== 'Sat') hrs += 2;
+      if (t.shift === 'AM' || t.shift === 'BOTH') {
+        hrs += d === 'Sat' ? Math.min(config.morningPeriods, 4) : config.morningPeriods;
+      }
+      if ((t.shift === 'PM' || t.shift === 'BOTH') && d !== 'Sat') {
+        hrs += 3; // A1–A3 (14:00–17:00, A3 last resort)
+      }
       return sum + hrs;
     }, 0);
 
     const overCap = assignedHours > t.maxWeeklyHours;
-    // Check single class block count vs teacher working days
-    let maxBlocksSingleClass = 0;
-    for (const code of t.teachingClasses) {
-      const cls = activeClasses.find((c) => c.classCode === normalizeClassCode(code));
-      if (!cls) continue;
-      const prof = curriculum.find(
-        (p) => p.grade === cls.grade && p.track === cls.track && p.subjectCode === tSub && p.isEnabled
-      );
-      if (prof && prof.weeklyHours > 0) {
-        maxBlocksSingleClass = Math.max(maxBlocksSingleClass, splitHoursToBlocks(prof.weeklyHours).length);
-      }
-    }
+    if (overCap) overtimeTeachersCount++;
     const dayConflict = maxBlocksSingleClass > availableDays || assignedHours > availableHours;
 
     if (dayConflict) {
@@ -288,19 +629,18 @@ export function runFeasibilityAudit(params: {
         id: `tday-${t.teacherId}`,
         severity: 'error',
         category: 'TEACHER_DAYS',
+        code: 'TEACHER_DAYS',
+        params: {
+          name: t.khmerName,
+          teacherId: t.teacherId,
+          days: availableDays,
+          availHours: availableHours,
+          blocks: maxBlocksSingleClass,
+          assignedHours,
+        },
         title: `${t.khmerName} (${t.teacherId}) working days conflict`,
         detail: `Works ${availableDays} day(s)/wk (${availableHours}h open), but requires ${maxBlocksSingleClass} separate day-blocks or ${assignedHours}h/wk.`,
-        suggestion: 'Add working days or reassign some classes in Menu 6.',
-        affectedId: t.teacherId,
-      });
-    } else if (overCap) {
-      issues.push({
-        id: `tcap-${t.teacherId}`,
-        severity: 'warning',
-        category: 'TEACHER_CAP',
-        title: `${t.khmerName} exceeds MoEYS weekly cap (${assignedHours}h / ${t.maxWeeklyHours}h)`,
-        detail: `Assigned classes total ${assignedHours} hours/week, above configured cap of ${t.maxWeeklyHours}h.`,
-        suggestion: 'Balance classes across department teachers or raise teacher cap.',
+        suggestion: 'Add working days or expand shift to BOTH in Teachers & Staff.',
         affectedId: t.teacherId,
       });
     }
@@ -318,15 +658,82 @@ export function runFeasibilityAudit(params: {
     };
   });
 
-  // Add info warnings for unassigned class-subjects (summary capped to keep clean)
-  const { unassignedWarnings } = buildWorkloads({
-    classes,
-    subjects,
-    curriculum,
-    teachers,
-    config,
-    existingPinned,
-  });
+  if (overtimeTeachersCount > 0) {
+    issues.push({
+      id: 'teacher-overtime-allowed',
+      severity: 'info',
+      category: 'TEACHER_CAP',
+      code: 'TEACHER_OVERTIME_INFO',
+      params: { count: overtimeTeachersCount },
+      title: `Teacher overtime allowed (${overtimeTeachersCount} teacher(s) above base weekly target)`,
+      detail:
+        'Exceeding a teacher’s base weekly hours (e.g. 18h/week) is permitted by school policy and does not block scheduling.',
+      suggestion:
+        'No action needed — the scheduler places all assigned hours within each teacher’s open shift slots.',
+    });
+  }
+
+  // 5. Flag any pinned slots violating Saturday M1–M4 rule, daily class max, or subject 2h/day max
+  const pinnedDailyLoad = new Map<string, number>();
+  const pinnedSubDayLoad = new Map<string, number>();
+  for (const sl of existingPinned) {
+    const periods = getCoveredPeriods(sl, config.morningPeriods);
+    for (const p of periods) {
+      if (isPeriodClosedOnDay(sl.day, p)) {
+        issues.push({
+          id: `sat-closed-${sl.id}-${p}`,
+          severity: 'error',
+          category: 'SHIFT_CAPACITY',
+          code: 'SAT_CLOSED_VIOLATION',
+          params: { classCode: sl.classCode, period: p },
+          title: `Closed Saturday slot pinned (${sl.classCode} · ${p})`,
+          detail: 'Saturday is locked to M1–M4 only (M5 and PM are closed).',
+          suggestion: 'Unpin or delete this Saturday M5/PM slot.',
+          affectedId: sl.classCode,
+        });
+      }
+    }
+    const key = `${sl.classCode}|${sl.day}`;
+    pinnedDailyLoad.set(key, (pinnedDailyLoad.get(key) ?? 0) + sl.duration);
+    const subKey = `${sl.classCode}|${sl.subjectCode}|${sl.day}`;
+    pinnedSubDayLoad.set(subKey, (pinnedSubDayLoad.get(subKey) ?? 0) + sl.duration);
+  }
+  for (const [key, hrs] of pinnedDailyLoad.entries()) {
+    const [classCode, dayStr] = key.split('|');
+    const day = dayStr as DayOfWeek;
+    const maxH = getDailyMaxHours(day);
+    if (hrs > maxH) {
+      issues.push({
+        id: `pinned-over-${key}`,
+        severity: 'error',
+        category: 'SHIFT_CAPACITY',
+        code: 'DAILY_PINNED_VIOLATION',
+        params: { classCode, day, hours: hrs, max: maxH },
+        title: `${classCode} pinned hours exceed ${day} cap (${hrs}h > ${maxH}h)`,
+        detail: `Currently pinned slots exceed the daily maximum of ${maxH}h.`,
+        suggestion: 'Unpin or move one block to another day.',
+        affectedId: classCode,
+      });
+    }
+  }
+  for (const [subKey, hrs] of pinnedSubDayLoad.entries()) {
+    if (hrs > 2) {
+      const [classCode, subjectCode, day] = subKey.split('|');
+      issues.push({
+        id: `pinned-sub-over-${subKey}`,
+        severity: 'error',
+        category: 'CURRICULUM',
+        code: 'SUBJECT_DAILY_MAX_VIOLATION',
+        params: { classCode, subject: subjectCode, day, hours: hrs },
+        title: `${classCode} · ${subjectCode} exceeds 2h on ${day} (${hrs}h)`,
+        detail: 'Each subject must be strictly 1h or 2h per day.',
+        suggestion: 'Unpin or move one block of this subject to another day.',
+        affectedId: classCode,
+      });
+    }
+  }
+
+  // 6. Unassigned class-subjects summary
   if (unassignedWarnings.length > 0 && unassignedWarnings.length <= 6) {
     issues.push(...unassignedWarnings);
   } else if (unassignedWarnings.length > 6) {
@@ -334,9 +741,11 @@ export function runFeasibilityAudit(params: {
       id: 'unassigned-summary',
       severity: 'info',
       category: 'CURRICULUM',
+      code: 'UNASSIGNED_SUMMARY',
+      params: { count: unassignedWarnings.length },
       title: `${unassignedWarnings.length} class-subjects have no assigned teacher yet`,
       detail: 'The solver schedules all assigned teacher workloads and leaves unassigned subjects blank.',
-      suggestion: 'Populate remaining teacher assignments in Menu 6 (Teachers & Staff) for full 39-section coverage.',
+      suggestion: 'Populate remaining teacher assignments in Teachers & Staff for full coverage.',
     });
   }
 
@@ -349,6 +758,11 @@ export function runFeasibilityAudit(params: {
     warningCount,
     totalLabHoursDemand,
     totalLabHoursSupply,
+    syncedTeacherAssignments: syncedPairsCount,
+    activeTeacherCount,
+    unassignedCount: unassignedWarnings.length,
+    weeklyDeficitCount,
+    weeklySurplusCount,
     issues,
     classLoads,
     teacherLoads,
@@ -357,6 +771,12 @@ export function runFeasibilityAudit(params: {
 
 /**
  * STAGE 2: Dynamic MRV + Balanced Day Scoring + 1-Step Repair Swap Auto-Timetable Solver
+ * Enforces:
+ * - Saturday M1–M4 ONLY (M5 and PM closed)
+ * - Hard daily max per class: 6h Mon–Fri, 4h Saturday
+ * - Soft balancing toward daily min: 4h Mon–Fri, 3h Saturday
+ * - Multi-subject teacher/account auto-sync
+ * - Deterministic unique IDs & accurate split accounting
  */
 export function runSmartTimetableSolver(params: {
   semester: 1 | 2;
@@ -364,13 +784,18 @@ export function runSmartTimetableSolver(params: {
   subjects: SubjectDef[];
   curriculum: CurriculumProfile[];
   teachers: TeacherProfile[];
+  accounts?: UserAccountRecord[];
   config: SchoolConfig;
   existingSlots: TimetableSlot[];
 }): TimetableRunResult {
   const start = performance.now();
-  const { semester, classes, subjects, curriculum, teachers, config, existingSlots } = params;
+  const { semester, classes, subjects, curriculum, teachers, accounts, config, existingSlots } =
+    params;
 
+  const classMap = new Map(classes.map((c) => [c.classCode, c]));
+  const subMap = new Map(subjects.map((s) => [s.code, s]));
   const teacherMap = new Map(teachers.map((t) => [t.teacherId, t]));
+
   const pinnedSlots = existingSlots.filter(
     (s) => s.semester === semester && (s.isPinned || s.isManualLock)
   );
@@ -379,16 +804,21 @@ export function runSmartTimetableSolver(params: {
     subjects,
     curriculum,
     teachers,
+    accounts,
     config,
     existingPinned: pinnedSlots,
   });
 
-  // Occupancy maps: key = `${day}|${period}`
+  const totalHours = blocks.reduce((s, b) => s + b.duration, 0);
+  let idSeq = 0;
+
+  // Occupancy maps
   const placed: TimetableSlot[] = [...pinnedSlots];
   const classOcc = new Set<string>(); // `${classCode}|${day}|${period}`
   const teacherOcc = new Set<string>(); // `${teacherId}|${day}|${period}`
   const roomOcc = new Set<string>(); // `${roomId}|${day}|${period}`
-  const classSubDayOcc = new Set<string>(); // `${classCode}|${subjectCode}|${day}`
+  const classSubDayOcc = new Set<string>(); // `${classCode}|${subjectCode}|${day}` (max 1 block/day)
+  const classSubDayHours = new Map<string, number>(); // `${classCode}|${subjectCode}|${day}` (strictly 1h or 2h/day)
   const classDayLoad = new Map<string, number>(); // `${classCode}|${day}`
   const teacherDayLoad = new Map<string, number>(); // `${teacherId}|${day}`
   const globalDayLoad = new Map<DayOfWeek, number>();
@@ -414,11 +844,13 @@ export function runSmartTimetableSolver(params: {
     const td = `${sl.teacherId}|${sl.day}`;
     if (add) {
       classSubDayOcc.add(csd);
+      classSubDayHours.set(csd, (classSubDayHours.get(csd) ?? 0) + sl.duration);
       classDayLoad.set(cd, (classDayLoad.get(cd) ?? 0) + sl.duration);
       teacherDayLoad.set(td, (teacherDayLoad.get(td) ?? 0) + sl.duration);
       globalDayLoad.set(sl.day, (globalDayLoad.get(sl.day) ?? 0) + sl.duration);
     } else {
       classSubDayOcc.delete(csd);
+      classSubDayHours.set(csd, Math.max(0, (classSubDayHours.get(csd) ?? 0) - sl.duration));
       classDayLoad.set(cd, Math.max(0, (classDayLoad.get(cd) ?? 0) - sl.duration));
       teacherDayLoad.set(td, Math.max(0, (teacherDayLoad.get(td) ?? 0) - sl.duration));
       globalDayLoad.set(sl.day, Math.max(0, (globalDayLoad.get(sl.day) ?? 0) - sl.duration));
@@ -429,26 +861,37 @@ export function runSmartTimetableSolver(params: {
 
   const getValidCandidates = (block: WorkloadBlock) => {
     const teacher = teacherMap.get(block.teacherId);
-    if (!teacher) return [];
+    if (!teacher || teacher.status === 'inactive') return [];
+    const effWorkingDays = getEffectiveTeacherWorkingDays(teacher);
     const allowedPeriods = getPeriodsForShift(block.classShift, config.morningPeriods);
     const teacherPeriods = new Set(getPeriodsForShift(teacher.shift, config.morningPeriods));
     const roomChoices = block.requiresLab ? config.labRooms : [block.homeroomId];
 
-    const candidates: Array<{ day: DayOfWeek; period: PeriodCode; roomId: string; penalty: number }> = [];
+    const candidates: Array<{ day: DayOfWeek; period: PeriodCode; roomId: string; penalty: number }> =
+      [];
 
     for (const day of DAYS_OF_WEEK) {
-      if (!teacher.workingDays.includes(day)) continue;
-      if (classSubDayOcc.has(`${block.classCode}|${block.subjectCode}|${day}`)) continue;
+      if (!effWorkingDays.includes(day)) continue;
+      // Strict rule: each subject has ONLY 1h or 2h per day (max 1 block, never > 2h)
+      const csd = `${block.classCode}|${block.subjectCode}|${day}`;
+      if (classSubDayOcc.has(csd)) continue;
+      if ((classSubDayHours.get(csd) ?? 0) + block.duration > 2) continue;
+
+      // Hard daily cap per class: max 6h Mon–Fri, max 4h Saturday
+      const currentClassDay = classDayLoad.get(`${block.classCode}|${day}`) ?? 0;
+      const maxForDay = getDailyMaxHours(day);
+      if (currentClassDay + block.duration > maxForDay) continue;
+
+      const minForDay = getDailyMinHours(day);
 
       for (const period of allowedPeriods) {
         if (!teacherPeriods.has(period)) continue;
-        // Saturday afternoon permanently FREE
-        if (day === 'Sat' && PERIOD_META[period].shift === 'PM') continue;
+        // Saturday strictly locked to M1–M4 only (M5 and PM closed)
+        if (isPeriodClosedOnDay(day, period)) continue;
 
         const periods = getCoveredPeriods({ period, duration: block.duration }, config.morningPeriods);
-        if (block.duration === 2 && periods.length < 2) continue; // prevent lunch cross or end of shift overflow
-        if (periods.some((p) => !teacherPeriods.has(p) || (day === 'Sat' && PERIOD_META[p].shift === 'PM')))
-          continue;
+        if (block.duration === 2 && periods.length < 2) continue;
+        if (periods.some((p) => !teacherPeriods.has(p) || isPeriodClosedOnDay(day, p))) continue;
 
         // Check class & teacher free
         if (periods.some((p) => classOcc.has(`${block.classCode}|${day}|${p}`))) continue;
@@ -462,51 +905,75 @@ export function runSmartTimetableSolver(params: {
 
         // Soft penalty scoring (Lower = Better!)
         let penalty = 0;
-        // 1. Daily load balancing (avoid packing Mon-Wed)
-        penalty += (classDayLoad.get(`${block.classCode}|${day}`) ?? 0) * 6;
-        penalty += (teacherDayLoad.get(`${block.teacherId}|${day}`) ?? 0) * 5;
-        penalty += (globalDayLoad.get(day) ?? 0) * 0.4;
 
-        // 2. Teacher idle gap minimization
-        const existingTeacherOrders: number[] = [];
-        for (const pCheck of getPeriodsForShift('BOTH', config.morningPeriods)) {
+        // 1. Strongly favor filling days still below minimum (4h Mon–Fri, 3h Sat)
+        if (currentClassDay < minForDay) {
+          penalty -= (minForDay - currentClassDay) * 8;
+        }
+        // Discourage pushing a day past target before other days reach minimum
+        if (currentClassDay + block.duration > minForDay + 1) {
+          penalty += 12;
+        }
+
+        // 2. General daily load balancing
+        penalty += currentClassDay * 5;
+        penalty += (teacherDayLoad.get(`${block.teacherId}|${day}`) ?? 0) * 5;
+        penalty += (globalDayLoad.get(day) ?? 0) * 0.3;
+
+        // 3. Teacher idle gap minimization (SAME SHIFT ONLY — never penalize across 11:00–14:00 lunch!)
+        const candShift = PERIOD_META[period].shift;
+        const existingSameShiftOrders: number[] = [];
+        for (const pCheck of getPeriodsForShift(candShift, config.morningPeriods)) {
           if (teacherOcc.has(`${block.teacherId}|${day}|${pCheck}`)) {
-            existingTeacherOrders.push(PERIOD_META[pCheck].order);
+            existingSameShiftOrders.push(PERIOD_META[pCheck].order);
           }
         }
-        if (existingTeacherOrders.length > 0) {
+        if (existingSameShiftOrders.length > 0) {
           const newMin = PERIOD_META[periods[0]].order;
           const newMax = PERIOD_META[periods[periods.length - 1]].order;
           const minGap = Math.min(
-            ...existingTeacherOrders.map((o) =>
+            ...existingSameShiftOrders.map((o) =>
               o < newMin ? newMin - o - 1 : o > newMax ? o - newMax - 1 : 0
             )
           );
           if (minGap > 0) penalty += minGap * 14;
-          // Mild penalty for >3 consecutive hours
-          if (existingTeacherOrders.length + block.duration > 3) penalty += 9;
+          if (existingSameShiftOrders.length + block.duration > 3) penalty += 9;
         }
 
-        // 3. Subject Time-of-Day Preference (PE prefers M1 or A2; core prefers AM)
+        // 4. Subject Time-of-Day Preference:
+        //    - Heavy core (Khmer, Math, Physics, Chem, Bio) stay in Morning M1–M4
+        //    - Practical/elective/lab (PE, Art, Home Ec, Agri, ICT) & social/lang fill Afternoon A1–A2
+        const usesA3 = periods.includes('A3');
         if (block.subjectCode === 'pe') {
-          if (period === 'M1' || period === 'A2') penalty -= 6;
-          else penalty += 8;
+          if (period === 'A2' || period === 'M1') penalty -= 10;
+          else if (period === 'A1') penalty -= 4;
+          else if (!usesA3) penalty += 6;
+        } else if (AFTERNOON_PREFERRED_SUBJECTS.has(block.subjectCode)) {
+          if (candShift === 'PM' && !usesA3) penalty -= 14;
+          else if (candShift === 'AM') penalty += 8;
+        } else if (AFTERNOON_OK_SUBJECTS.has(block.subjectCode)) {
+          if (candShift === 'PM' && !usesA3) penalty -= 6;
         }
         if (HEAVY_SUBJECTS.has(block.subjectCode)) {
-          if (PERIOD_META[period].shift === 'AM' && PERIOD_META[period].order <= 3) penalty -= 3;
-          if (PERIOD_META[period].shift === 'PM') penalty += 5;
+          if (candShift === 'AM' && PERIOD_META[period].order <= 4) penalty -= 6;
+          if (candShift === 'PM' && !usesA3) penalty += 8;
         }
 
-        // 4. Cognitive load: avoid stacking 3 consecutive heavy subjects in same shift
+        // 5. Avoid stacking 3 consecutive heavy subjects in same shift
         if (HEAVY_SUBJECTS.has(block.subjectCode)) {
           const prevHeavy = placed.filter(
             (sl) =>
               sl.classCode === block.classCode &&
               sl.day === day &&
               HEAVY_SUBJECTS.has(sl.subjectCode) &&
-              PERIOD_META[sl.period].shift === PERIOD_META[period].shift
+              PERIOD_META[sl.period].shift === candShift
           ).length;
           if (prevHeavy >= 2) penalty += 10;
+        }
+
+        // 6. Afternoon 16:00–17:00 (A3) is LAST RESORT ONLY ("when has no choice")
+        if (usesA3) {
+          penalty += 500;
         }
 
         candidates.push({ day, period, roomId: freeRoom, penalty });
@@ -517,7 +984,7 @@ export function runSmartTimetableSolver(params: {
     return candidates;
   };
 
-  // Dynamic MRV loop: repeatedly select unplaced block with FEWEST legal remaining slots
+  // Dynamic MRV loop
   const remaining = [...blocks];
   const unplaced: TimetableRunResult['unplaced'] = [];
   let swapRecoveries = 0;
@@ -545,9 +1012,25 @@ export function runSmartTimetableSolver(params: {
 
     if (bestCands.length > 0) {
       const pick = bestCands[0];
+      // Smart 2h -> 1+1 split: if the only placement for a 2h block hits A3 (16:00–17:00),
+      // split into two 1h sessions when there are non-A3 slots available so A3 stays last resort.
+      if (block.duration === 2 && config.allowSplit2h && pick.penalty >= 400) {
+        const singleCands = getValidCandidates({ ...block, duration: 1 }).filter(
+          (c) => c.penalty < 400
+        );
+        const distinctDays = new Set(singleCands.map((c) => c.day));
+        if (distinctDays.size >= 2) {
+          remaining.push(
+            { ...block, id: `${block.id}-a`, duration: 1 },
+            { ...block, id: `${block.id}-b`, duration: 1 }
+          );
+          splitFallbacks++;
+          continue;
+        }
+      }
       const newSlot: TimetableSlot = {
         semester,
-        id: `auto-${semester}-${block.id}-${Date.now().toString(36).slice(-4)}`,
+        id: `auto-${semester}-${block.id}-${++idSeq}`,
         classCode: block.classCode,
         subjectCode: block.subjectCode,
         teacherId: block.teacherId,
@@ -563,7 +1046,7 @@ export function runSmartTimetableSolver(params: {
       continue;
     }
 
-    // Attempt 1-Step Repair Swap: relocate one blocking unpinned slot to another free slot
+    // Attempt 1-Step Repair Swap: relocate one blocking unpinned slot
     let repaired = false;
     const teacher = teacherMap.get(block.teacherId);
     if (teacher) {
@@ -576,9 +1059,12 @@ export function runSmartTimetableSolver(params: {
         ) {
           continue;
         }
-        // Temporarily lift blocker
         markSlot(blocker, false);
         const blockerIdx = placed.indexOf(blocker);
+        if (blockerIdx < 0) {
+          markSlot(blocker, true);
+          continue;
+        }
         placed.splice(blockerIdx, 1);
 
         const candsNow = getValidCandidates(block);
@@ -586,7 +1072,7 @@ export function runSmartTimetableSolver(params: {
           const target = candsNow[0];
           const placedTarget: TimetableSlot = {
             semester,
-            id: `swap-${semester}-${block.id}`,
+            id: `swap-${semester}-${block.id}-${++idSeq}`,
             classCode: block.classCode,
             subjectCode: block.subjectCode,
             teacherId: block.teacherId,
@@ -600,17 +1086,26 @@ export function runSmartTimetableSolver(params: {
           placed.push(placedTarget);
           markSlot(placedTarget, true);
 
-          // Try re-placing blocker
+          const blockerClass = classMap.get(blocker.classCode);
+          const blockerSub = subMap.get(blocker.subjectCode);
+          const blockerDemand = blockerClass
+            ? getEffectiveClassSubjects(blockerClass, curriculum, subjects, config).reduce(
+                (s, it) => s + it.weeklyHours,
+                0
+              )
+            : 0;
           const blockerBlock: WorkloadBlock = {
             id: blocker.id,
             classCode: blocker.classCode,
-            grade: block.grade,
-            classShift: classes.find((c) => c.classCode === blocker.classCode)?.shift ?? 'BOTH',
+            grade: blockerClass?.grade ?? 10,
+            classShift: blockerClass
+              ? getEffectiveClassShift(blockerClass, blockerDemand, config.morningPeriods)
+              : 'BOTH',
             subjectCode: blocker.subjectCode,
             teacherId: blocker.teacherId,
-            requiresLab: config.labRooms.includes(blocker.roomId),
+            requiresLab: Boolean(blockerSub?.requiresLab && !config.allowIctTheoryInHomeroom),
             duration: blocker.duration,
-            homeroomId: classes.find((c) => c.classCode === blocker.classCode)?.roomName || `RM-${blocker.classCode}`,
+            homeroomId: blockerClass?.roomName || `RM-${blocker.classCode}`,
           };
           const relocCands = getValidCandidates(blockerBlock);
           if (relocCands.length > 0) {
@@ -627,12 +1122,10 @@ export function runSmartTimetableSolver(params: {
             repaired = true;
             break;
           } else {
-            // Undo swap
             placed.pop();
             markSlot(placedTarget, false);
           }
         }
-        // Restore blocker
         placed.splice(blockerIdx, 0, blocker);
         markSlot(blocker, true);
       }
@@ -640,7 +1133,7 @@ export function runSmartTimetableSolver(params: {
 
     if (repaired) continue;
 
-    // Optional Split Fallback: split 2h block into 1+1 if policy enabled
+    // Optional Split Fallback: split 2h block into 1+1
     if (block.duration === 2 && config.allowSplit2h) {
       remaining.push(
         { ...block, id: `${block.id}-a`, duration: 1 },
@@ -650,18 +1143,60 @@ export function runSmartTimetableSolver(params: {
       continue;
     }
 
+    const hitDailyMax = DAYS_OF_WEEK.every(
+      (d) =>
+        (classDayLoad.get(`${block.classCode}|${d}`) ?? 0) + block.duration > getDailyMaxHours(d)
+    );
+    const reasonCode: 'NO_LAB_SLOT' | 'SATURATED' | 'DAILY_MAX' = block.requiresLab
+      ? 'NO_LAB_SLOT'
+      : hitDailyMax
+        ? 'DAILY_MAX'
+        : 'SATURATED';
+
     unplaced.push({
       classCode: block.classCode,
       subjectCode: block.subjectCode,
       teacherId: block.teacherId,
       duration: block.duration,
-      reason: block.requiresLab
-        ? 'No free Computer Lab + teacher + class slot available'
-        : 'Teacher/class schedule saturated under current working days & shift',
+      reasonCode,
+      reason:
+        reasonCode === 'NO_LAB_SLOT'
+          ? 'No free Computer Lab + teacher + class slot available'
+          : reasonCode === 'DAILY_MAX'
+            ? 'All allowed days reached daily cap (6h Mon–Fri, 4h Sat)'
+            : 'Teacher/class schedule saturated under current working days & shift',
     });
   }
 
-  // Evaluate quality metrics: hard conflicts, idle gaps, day distribution
+  // Evaluate hard conflicts explicitly (including closed Sat slots & max 2h/subject/day)
+  let hardConflicts = 0;
+  let lastResortA3Count = 0;
+  const verifyClass = new Set<string>();
+  const verifyTeacher = new Set<string>();
+  const verifyRoom = new Set<string>();
+  const verifySubDayHours = new Map<string, number>();
+  for (const sl of placed) {
+    const cov = getCoveredPeriods(sl, config.morningPeriods);
+    if (cov.includes('A3')) lastResortA3Count++;
+    const subDayKey = `${sl.classCode}|${sl.subjectCode}|${sl.day}`;
+    const nextSubHrs = (verifySubDayHours.get(subDayKey) ?? 0) + sl.duration;
+    if (nextSubHrs > 2) hardConflicts++;
+    verifySubDayHours.set(subDayKey, nextSubHrs);
+    for (const p of cov) {
+      if (isPeriodClosedOnDay(sl.day, p)) hardConflicts++;
+      const ck = `${sl.classCode}|${sl.day}|${p}`;
+      const tk = `${sl.teacherId}|${sl.day}|${p}`;
+      const rk = `${sl.roomId}|${sl.day}|${p}`;
+      if (verifyClass.has(ck) || verifyTeacher.has(tk) || verifyRoom.has(rk)) {
+        hardConflicts++;
+      }
+      verifyClass.add(ck);
+      verifyTeacher.add(tk);
+      verifyRoom.add(rk);
+    }
+  }
+
+  // Evaluate teacher idle gaps
   let teacherIdleGaps = 0;
   for (const t of teachers) {
     for (const d of DAYS_OF_WEEK) {
@@ -676,7 +1211,6 @@ export function runSmartTimetableSolver(params: {
       if (orders.length >= 2) {
         orders.sort((a, b) => a - b);
         for (let i = 1; i < orders.length; i++) {
-          // Ignore natural lunch break gap between AM (<=5) and PM (>=6)
           const prev = orders[i - 1];
           const curr = orders[i];
           if (curr - prev > 1 && !(prev <= 5 && curr >= 6)) {
@@ -699,6 +1233,12 @@ export function runSmartTimetableSolver(params: {
     dayDistribution[sl.day] += sl.duration;
   }
 
+  const dailyCompliance = computeClassDailyCompliance(classes, placed);
+  const unplacedHours = unplaced.reduce((s, u) => s + u.duration, 0);
+  const placedHours = Math.max(0, totalHours - unplacedHours);
+  const placedBlocks = Math.max(0, placed.length - pinnedSlots.length);
+  const totalBlocks = placedBlocks + unplaced.length;
+
   const dayVals = Object.values(dayDistribution);
   const avgDay = dayVals.reduce((a, b) => a + b, 0) / dayVals.length;
   const variance = dayVals.reduce((s, v) => s + Math.abs(v - avgDay), 0);
@@ -706,15 +1246,19 @@ export function runSmartTimetableSolver(params: {
 
   return {
     slots: placed,
-    placedBlocks: blocks.length - unplaced.length,
-    totalBlocks: blocks.length,
+    placedBlocks,
+    totalBlocks,
+    placedHours,
+    totalHours,
     unplaced,
     swapRecoveries,
     splitFallbacks,
-    hardConflicts: 0,
+    lastResortA3Count,
+    hardConflicts,
     teacherIdleGaps,
     softPenaltyScore,
     dayDistribution,
+    dailyCompliance,
     elapsedMs: Math.round(performance.now() - start),
   };
 }

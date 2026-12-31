@@ -70,6 +70,7 @@ export const PERIOD_META: Record<
   M5: { label: 'M5', shift: 'AM', time: '11:00–11:50', order: 5 },
   A1: { label: 'A1', shift: 'PM', time: '14:00–15:00', order: 6 },
   A2: { label: 'A2', shift: 'PM', time: '15:00–16:00', order: 7 },
+  A3: { label: 'A3', shift: 'PM', time: '16:00–17:00', order: 8 },
 };
 
 export const TRACK_LABELS: Record<TrackType, { en: string; km: string; zh: string }> = {
@@ -331,7 +332,7 @@ export const DEFAULT_CONFIG: SchoolConfig = {
   academicYears: ['2024-2025', '2025-2026', '2026-2027'],
   activeSemester: 1,
   lockedTerms: [],
-  morningPeriods: 5, // Updated to 5 periods/day (30h/wk) to avoid Gap A deficit; toggleable back to 4 to inspect audit!
+  morningPeriods: 4, // Official Morning Shift: 07:00–11:00 (M1–M4)
   labRooms: ['LAB_1', 'LAB_2'],
   allowSplit2h: true,
   restrictIctToHighSchool: true,

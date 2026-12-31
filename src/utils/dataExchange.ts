@@ -236,7 +236,7 @@ export function parseScoresSheetRows(
         grade,
         section,
         track,
-        shift: grade <= 9 ? 'AM' : 'BOTH',
+        shift: 'BOTH',
         status: 'ACTIVE',
         homeroomTeacherId: '',
         maxStudents: 45,
