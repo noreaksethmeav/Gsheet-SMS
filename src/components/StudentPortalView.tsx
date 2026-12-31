@@ -13,6 +13,7 @@ import {
   ShieldAlert,
   User,
 } from 'lucide-react';
+import { findHomeroomTeacherForClass } from '../utils/homeroomAssignments';
 import {
   DAYS_OF_WEEK,
   EXAM_TERMS,
@@ -73,13 +74,7 @@ export function StudentPortalView({
 
   const homeroomTeacher = useMemo(() => {
     if (!db || !studentClass) return null;
-    return (
-      db.teachers.find(
-        (t) =>
-          (studentClass.homeroomTeacherId && t.teacherId === studentClass.homeroomTeacherId) ||
-          t.homeroomClass === studentClass.classCode
-      ) ?? null
-    );
+    return findHomeroomTeacherForClass(studentClass, db.teachers);
   }, [db, studentClass]);
 
   // Terms that actually have scores (plus default nov/dec/s1_exam)

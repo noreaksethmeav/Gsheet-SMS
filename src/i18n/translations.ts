@@ -15,6 +15,7 @@ export interface MenuTranslations {
   students_roster: string;
   student_stats: string;
   student_cards: string;
+  school_committees: string;
   score_input: string;
   checking_scores: string;
   score_audit: string;
@@ -137,6 +138,7 @@ export const TRANSLATIONS: Record<AppLang, TranslationDict> = {
       students_roster: 'Student Roster',
       student_stats: 'Class Statistics',
       student_cards: 'Student ID Cards',
+      school_committees: 'School & Class Committees',
       score_input: '1. Score Input',
       checking_scores: '2. Checking Scores',
       score_audit: '3. Score Audit',
@@ -255,6 +257,7 @@ export const TRANSLATIONS: Record<AppLang, TranslationDict> = {
       students_roster: 'បញ្ជីឈ្មោះសិស្ស',
       student_stats: 'ស្ថិតិសិស្សតាមថ្នាក់',
       student_cards: 'បណ្ណសម្គាល់ខ្លួនសិស្ស',
+      school_committees: 'គ.គ.ស និង គ.គ.ថ',
       score_input: '១. បញ្ចូលពិន្ទុ',
       checking_scores: '២. ផ្ទៀងផ្ទាត់ពិន្ទុ',
       score_audit: '៣. សវនកម្មពិន្ទុ',
@@ -373,6 +376,7 @@ export const TRANSLATIONS: Record<AppLang, TranslationDict> = {
       students_roster: '学生名册',
       student_stats: '班级人数统计',
       student_cards: '学生证与二维码',
+      school_committees: '校务与班级委员会',
       score_input: '1. 成绩录入',
       checking_scores: '2. 成绩核对',
       score_audit: '3. 成绩审计',

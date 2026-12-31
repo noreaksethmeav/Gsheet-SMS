@@ -1,6 +1,7 @@
 import { DEFAULT_CONFIG, DEFAULT_SUBJECTS, buildDefaultCurriculumProfiles } from '../constants/moeys';
 import { ensureAllTeachersHaveLogins } from '../utils/teacherSync';
 import { getOfficialTeachersRoster } from './officialTeachers';
+import { normalizeSingleHomeroomClass } from '../utils/homeroomAssignments';
 import type {
   SchoolClass,
   SchoolConfig,
@@ -96,12 +97,17 @@ export function buildStarterSchoolBlueprint(ownerEmail: string, ownerName: strin
   // Load exact 54 official teachers from attached teachers_export CSV
   const teachers: TeacherProfile[] = getOfficialTeachersRoster();
 
-  // Assign homeroomTeacherIds
+  // Assign homeroomTeacherIds (strict 1-to-1: 1 teacher ↔ 1 class)
   for (const t of teachers) {
-    if (t.homeroomClass) {
-      const cls = classes.find((c) => c.classCode === t.homeroomClass);
-      if (cls) cls.homeroomTeacherId = t.teacherId;
-    }
+    const hrCode = normalizeSingleHomeroomClass(t.homeroomClass);
+    if (!hrCode) continue;
+    const cls = classes.find(
+      (c) =>
+        !c.homeroomTeacherId &&
+        (c.classCode.toUpperCase() === hrCode ||
+          c.classCode.toUpperCase().replace(/\(CL\d+\)$/i, '') === hrCode)
+    );
+    if (cls) cls.homeroomTeacherId = t.teacherId;
   }
 
   const accounts: UserAccountRecord[] = [

@@ -579,17 +579,50 @@ export function formatUnplacedReason(
   u: TimetableRunResult['unplaced'][number],
   lang: AppLang
 ): string {
+  const tLabel = u.teacherName ? `${u.teacherName} (${u.teacherId})` : u.teacherId;
+  const shiftStr = u.teacherShift ?? '—';
+  const daysStr = u.teacherDaysCount ?? 0;
+  const assignedH = u.teacherAssignedHours ?? 0;
+  const openH = u.teacherOpenHours ?? 0;
+  const diag = u.diagDetail ? ` [${u.diagDetail}]` : '';
+
   if (u.reasonCode === 'NO_LAB_SLOT') {
-    if (lang === 'km') return 'គ្មានបន្ទប់កុំព្យូទ័រ គ្រូ និងថ្នាក់ទំនេរព្រមគ្នា';
-    if (lang === 'zh') return '没有同时空闲的机房、教师与班级时段';
-    return 'No free Computer Lab + teacher + class slot available';
+    if (lang === 'km') return `គ្មានបន្ទប់កុំព្យូទ័រ គ្រូ (${tLabel}) និងថ្នាក់ទំនេរព្រមគ្នា${diag}`;
+    if (lang === 'zh') return `没有同时空闲的机房、教师 (${tLabel}) 与班级时段${diag}`;
+    return `No free Computer Lab + teacher (${tLabel}) + class slot available${diag}`;
+  }
+  if (u.reasonCode === 'TEACHER_OVER_OPEN_HOURS') {
+    if (lang === 'km') {
+      return `គ្រូ ${tLabel} មាន ${assignedH}ម៉/សប្តាហ៍ លើសម៉ោងទំនេរ ${openH}ម៉ (វេន ${shiftStr}, ${daysStr}ថ្ងៃ) — សូមប្តូរវេនទៅ BOTH បន្ថែមថ្ងៃសៅរ៍ ឬចែកថ្នាក់ឱ្យគ្រូផ្សេង${diag}`;
+    }
+    if (lang === 'zh') {
+      return `教师 ${tLabel} 已分配 ${assignedH}h/周，超过可用时段 ${openH}h（${shiftStr} 班次，${daysStr} 天）— 请改为 BOTH、增加周六或分担部分班级${diag}`;
+    }
+    return `${tLabel} has ${assignedH}h/wk assigned but only ${openH}h open (${shiftStr}, ${daysStr}d) — switch shift to BOTH, add Sat, or reassign a class${diag}`;
+  }
+  if (u.reasonCode === 'TEACHER_SHIFT_LIMITED') {
+    if (lang === 'km') {
+      return `គ្រូ ${tLabel} ជាប់វេន ${shiftStr} (${daysStr}ថ្ងៃ · ${assignedH}/${openH}ម៉) — សូមប្តូរវេនគ្រូទៅ BOTH${diag}`;
+    }
+    if (lang === 'zh') {
+      return `教师 ${tLabel} 仅限 ${shiftStr} 班次（${daysStr} 天 · ${assignedH}/${openH}h）— 请将教师班次改为 BOTH${diag}`;
+    }
+    return `${tLabel} is limited to ${shiftStr} shift (${daysStr}d · ${assignedH}/${openH}h) — switch teacher shift to BOTH${diag}`;
   }
   if (u.reasonCode === 'DAILY_MAX') {
-    if (lang === 'km') return 'គ្រប់ថ្ងៃឈានដល់កម្រិតអតិបរមា (៦ម៉ ច័ន្ទ–សុក្រ · ៤ម៉ សៅរ៍)';
-    if (lang === 'zh') return '各天均已达到每日上限（周一至周五 6h · 周六 4h）';
-    return 'All allowed days reached daily cap (6h Mon–Fri, 4h Sat)';
+    if (lang === 'km') return `គ្រប់ថ្ងៃឈានដល់កម្រិតអតិបរមា (៦ម៉ ច័ន្ទ–សុក្រ · ៤ម៉ សៅរ៍)${diag}`;
+    if (lang === 'zh') return `各天均已达到每日上限（周一至周五 6h · 周六 4h）${diag}`;
+    return `All allowed days reached daily cap (6h Mon–Fri, 4h Sat)${diag}`;
   }
-  if (lang === 'km') return 'កាលវិភាគគ្រូ ឬថ្នាក់ពេញក្រោមថ្ងៃធ្វើការ និងវេនបច្ចុប្បន្ន';
-  if (lang === 'zh') return '在当前工作日与班次约束下教师/班级时段已满';
-  return u.reason || 'Teacher/class schedule saturated under current working days & shift';
+  if (lang === 'km') {
+    return `កាលវិភាគគ្រូ ${tLabel} (${shiftStr}, ${daysStr}ថ្ងៃ, ${assignedH}/${openH}ម៉) ឬថ្នាក់ពេញ — សូមពិនិត្យថ្ងៃធ្វើការ និងវេន${diag}`;
+  }
+  if (lang === 'zh') {
+    return `教师 ${tLabel}（${shiftStr}，${daysStr} 天，${assignedH}/${openH}h）或班级时段已满 — 请检查工作日与班次${diag}`;
+  }
+  return (
+    (u.reason ||
+      `${tLabel} (${shiftStr}, ${daysStr}d, ${assignedH}/${openH}h) or class schedule saturated`) +
+    diag
+  );
 }

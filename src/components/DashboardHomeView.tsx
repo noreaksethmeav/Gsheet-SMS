@@ -43,6 +43,7 @@ import {
   getTrackLabel,
 } from '../constants/moeys';
 import { useLanguage } from '../i18n/LanguageContext';
+import { findHomeroomTeacherForClass } from '../utils/homeroomAssignments';
 import { DEFAULT_EXAM_FILTERS, computeCohortAnalytics } from '../utils/analytics';
 import { resolveScoreInputScope } from '../utils/teacherSync';
 import { runFeasibilityAudit } from '../utils/timetableSolver';
@@ -297,14 +298,7 @@ export function DashboardHomeView({
 
   const activeZoneHomeroom = useMemo(() => {
     if (!activeZoneClass) return null;
-    const cls = activeZoneClass.schoolClass;
-    return (
-      db.teachers.find(
-        (t) =>
-          (cls.homeroomTeacherId && t.teacherId === cls.homeroomTeacherId) ||
-          t.homeroomClass === cls.classCode
-      ) ?? null
-    );
+    return findHomeroomTeacherForClass(activeZoneClass.schoolClass, db.teachers);
   }, [activeZoneClass, db.teachers]);
 
   // A–F Donut data

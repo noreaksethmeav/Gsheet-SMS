@@ -15,6 +15,15 @@ export const TEACHER_CSV_HEADERS = [
   'AcademicYear',
   'TeachingClasses',
   'Status',
+  'CivilServantId',
+  'SlpRole',
+  'StaffFramework',
+  'Specialty1',
+  'EnglishName',
+  'JoinDate',
+  'SalaryRank',
+  'Degree',
+  'Notes',
 ] as const;
 
 /** Parse RFC-4180 CSV text safely handling quoted fields, escaped quotes, and BOM */
@@ -151,7 +160,7 @@ export function parseTeachersCsv(csvText: string, defaultAcademicYear = '2026-20
         givenName,
         fullName,
         khmerName: fullName,
-        englishName: '',
+        englishName: val('EnglishName', 18).trim(),
         gender: normalizeTeacherGender(val('Gender', 4)),
         dob: formatDobValue(val('DOB', 5)),
         phone: val('Phone', 6).trim(),
@@ -170,6 +179,14 @@ export function parseTeachersCsv(csvText: string, defaultAcademicYear = '2026-20
         maxWeeklyHours: 18,
         manualLock: false,
         role: 'TEACHER',
+        civilServantId: val('CivilServantId', 14).trim(),
+        slpRole: val('SlpRole', 15).trim(),
+        staffFramework: val('StaffFramework', 16).trim(),
+        specialty1: val('Specialty1', 17).trim(),
+        joinDate: formatDobValue(val('JoinDate', 19)),
+        salaryRank: val('SalaryRank', 20).trim(),
+        degree: val('Degree', 21).trim(),
+        notes: val('Notes', 22).trim(),
       });
     } else {
       // Legacy fallback: teacherId, khmerName, englishName, gender, email, subject, teachingClasses, phone
@@ -229,6 +246,15 @@ export function buildTeachersCsvRows(teachers: TeacherProfile[]): string[][] {
       t.academicYear || '2026-2027',
       t.teachingClasses.join(';'),
       t.status || 'active',
+      t.civilServantId ?? '',
+      t.slpRole ?? '',
+      t.staffFramework ?? '',
+      t.specialty1 ?? '',
+      t.englishName ?? '',
+      t.joinDate ?? '',
+      t.salaryRank ?? '',
+      t.degree ?? '',
+      t.notes ?? '',
     ]),
   ];
 }

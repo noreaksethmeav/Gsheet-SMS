@@ -7,6 +7,7 @@ import {
   BookMarked,
   BookOpen,
   BookOpenCheck,
+  Building2,
   Calendar,
   CalendarClock,
   ChevronDown,
@@ -107,6 +108,7 @@ import { AttendanceView } from './components/AttendanceView';
 import { AutoTimetableView } from './components/AutoTimetableView';
 import { CheckingScoresView } from './components/CheckingScoresView';
 import { ClassesCurriculumAccountsView } from './components/ClassesCurriculumAccountsView';
+import { CommitteesView } from './components/CommitteesView';
 import { ConfirmModal } from './components/ConfirmModal';
 import { CurriculumSettingsView } from './components/CurriculumSettingsView';
 import { DashboardHomeView } from './components/DashboardHomeView';
@@ -143,6 +145,7 @@ type MenuKey =
   | 'students_roster'
   | 'student_stats'
   | 'student_cards'
+  | 'school_committees'
   | 'score_input'
   | 'checking_scores'
   | 'score_audit'
@@ -796,7 +799,7 @@ export default function App() {
         : 'text-[#E8CEC2] hover:bg-[#6E1A22] hover:text-white'
     }`;
 
-  const isStudentsActive = ['students_roster', 'student_stats', 'student_cards'].includes(activeMenu);
+  const isStudentsActive = ['students_roster', 'student_stats', 'student_cards', 'school_committees'].includes(activeMenu);
   const isExamsActive = [
     'score_input',
     'checking_scores',
@@ -967,6 +970,14 @@ export default function App() {
                   <span className="truncate">{t.menu.student_cards}</span>
                 </button>
               )}
+              <button
+                type="button"
+                onClick={() => go('school_committees')}
+                className={subBtnClass(activeMenu === 'school_committees')}
+              >
+                <Building2 className="h-3.5 w-3.5 shrink-0 text-[#D4A56A]" />
+                <span className="truncate">{t.menu.school_committees}</span>
+              </button>
             </div>
           )}
         </div>
@@ -1468,6 +1479,13 @@ export default function App() {
                   msg
                 );
               }}
+              onSaveHomeroomSync={async (nextTeachers, nextClasses, msg) => {
+                await persistTabs(
+                  { Teachers: nextTeachers, Classes: nextClasses },
+                  (prev) => ({ ...prev, teachers: nextTeachers, classes: nextClasses }),
+                  msg
+                );
+              }}
             />
           )}
 
@@ -1514,6 +1532,23 @@ export default function App() {
                     }
                   : db
               }
+            />
+          )}
+
+          {activeMenu === 'school_committees' && (
+            <CommitteesView
+              db={
+                isTeacherPhoneSession && authorizedClasses.length > 0
+                  ? {
+                      ...db,
+                      classes: authorizedClasses,
+                      students: db.students.filter((s) =>
+                        authorizedClasses.some((c) => c.classCode === s.classCode)
+                      ),
+                    }
+                  : db
+              }
+              onExportGoogleSheet={handleExportToGoogleSheet}
             />
           )}
 

@@ -186,6 +186,15 @@ const TAB_HEADERS: Record<(typeof SHEET_TABS)[number], string[]> = {
     'ManualLock',
     'Role',
     'SubjectClassMap',
+    'CivilServantId',
+    'SlpRole',
+    'StaffFramework',
+    'Specialty1',
+    'EnglishName',
+    'JoinDate',
+    'SalaryRank',
+    'Degree',
+    'Notes',
   ],
   Accounts: [
     'uid',
@@ -308,6 +317,15 @@ export const toRows = {
       String(t.manualLock),
       t.role,
       JSON.stringify(t.subjectClassMap ?? {}),
+      t.civilServantId ?? '',
+      t.slpRole ?? '',
+      t.staffFramework ?? '',
+      t.specialty1 ?? '',
+      t.englishName ?? '',
+      t.joinDate ?? '',
+      t.salaryRank ?? '',
+      t.degree ?? '',
+      t.notes ?? '',
     ]),
   ],
   Accounts: (items: UserAccountRecord[]): string[][] => [
@@ -534,7 +552,7 @@ export async function loadSchoolDatabase(
 ): Promise<SchoolDatabase> {
   const { title } = await ensureDatabaseTabsExist(token, spreadsheetId);
 
-  const rangesQuery = SHEET_TABS.map((t) => `ranges=${encodeURIComponent(`${t}!A1:Z20000`)}`).join('&');
+  const rangesQuery = SHEET_TABS.map((t) => `ranges=${encodeURIComponent(`${t}!A1:AZ20000`)}`).join('&');
   const batch = await apiFetch<{
     valueRanges: Array<{ range: string; values?: string[][] }>;
   }>(`${SHEETS_BASE}/${spreadsheetId}/values:batchGet?${rangesQuery}`, token);
@@ -678,7 +696,7 @@ export function parseSchoolDatabaseTabs(
         givenName,
         fullName,
         khmerName: fullName,
-        englishName: '',
+        englishName: (r[27] ?? '').trim(),
         gender: normalizeTeacherGender(r[4] ?? ''),
         dob: formatDobValue(r[5] ?? ''),
         phone: (r[6] ?? '').trim(),
@@ -700,6 +718,14 @@ export function parseSchoolDatabaseTabs(
         manualLock: parseBool(r[20], false),
         role: ((r[21] ?? 'TEACHER').toUpperCase() as UserRole) || 'TEACHER',
         subjectClassMap: parseJsonMap(r[22]),
+        civilServantId: (r[23] ?? '').trim(),
+        slpRole: (r[24] ?? '').trim(),
+        staffFramework: (r[25] ?? '').trim(),
+        specialty1: (r[26] ?? '').trim(),
+        joinDate: formatDobValue(r[28] ?? ''),
+        salaryRank: (r[29] ?? '').trim(),
+        degree: (r[30] ?? '').trim(),
+        notes: (r[31] ?? '').trim(),
       };
     }
 
@@ -922,7 +948,7 @@ export async function saveDatabaseTabs(
   await apiFetch(`${SHEETS_BASE}/${spreadsheetId}/values:batchClear`, token, {
     method: 'POST',
     body: JSON.stringify({
-      ranges: tabKeys.map((t) => `${t}!A1:Z25000`),
+      ranges: tabKeys.map((t) => `${t}!A1:AZ25000`),
     }),
   });
 
@@ -1047,7 +1073,7 @@ export async function readExternalSpreadsheetTabs(
 ): Promise<Array<{ name: string; rows: string[][] }>> {
   if (tabNames.length === 0) return [];
   const rangesQuery = tabNames
-    .map((t) => `ranges=${encodeURIComponent(`'${t.replace(/'/g, "''")}'!A1:Z25000`)}`)
+    .map((t) => `ranges=${encodeURIComponent(`'${t.replace(/'/g, "''")}'!A1:AZ25000`)}`)
     .join('&');
   const batch = await apiFetch<{
     valueRanges: Array<{ range: string; values?: string[][] }>;

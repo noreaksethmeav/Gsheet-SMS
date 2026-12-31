@@ -9,6 +9,7 @@ import {
 } from '../constants/moeys';
 import type { SchoolClass, SchoolDatabase } from '../types/school';
 import { getClassCurriculum, lookupTermSubjectScore } from '../utils/analytics';
+import { findHomeroomTeacherForClass } from '../utils/homeroomAssignments';
 
 const MENTION_BADGE: Record<string, string> = {
   A: 'bg-emerald-100 text-emerald-800',
@@ -72,13 +73,7 @@ export function TrackingBookView({
 
   const homeroomTeacher = useMemo(() => {
     if (!selectedClass) return null;
-    return (
-      db.teachers.find(
-        (t) =>
-          t.teacherId === selectedClass.homeroomTeacherId ||
-          t.homeroomClass === selectedClass.classCode
-      ) || null
-    );
+    return findHomeroomTeacherForClass(selectedClass, db.teachers);
   }, [db.teachers, selectedClass]);
 
   // Compute scores and rank map for the selected class + term

@@ -86,6 +86,16 @@ export interface TeacherProfile {
   maxWeeklyHours: number;
   manualLock: boolean;
   role: UserRole;
+  // MoEYS SLP EdTech official fields
+  civilServantId?: string; // អត្តលេខមន្ត្រីរាជការ (10-digit optional)
+  slpRole?: string; // មុខតំណែង (Role) from បញ្ជីជម្រើស
+  staffFramework?: string; // ក្របខ័ណ្ឌ (Staff framework *) from បញ្ជីជម្រើស
+  specialty1?: string; // ឯកទេសទី១ (Specialty 1) from បញ្ជីជម្រើស
+  // HR civil servant personnel fields
+  joinDate?: string; // ថ្ងៃខែឆ្នាំចូលបម្រើការងារ
+  salaryRank?: string; // កាំប្រាក់ e.g. ក.១.៣, ខ.២.២
+  degree?: string; // សញ្ញាប័ត្រ e.g. បរិញ្ញាបត្រជាន់ខ្ពស់
+  notes?: string; // ផ្សេងៗ e.g. រៀនបន្តរ
 }
 
 export interface UserAccountRecord {
@@ -326,9 +336,20 @@ export interface TimetableRunResult {
     classCode: string;
     subjectCode: string;
     teacherId: string;
+    teacherName?: string;
+    teacherShift?: ShiftType;
+    teacherDaysCount?: number;
+    teacherAssignedHours?: number;
+    teacherOpenHours?: number;
+    diagDetail?: string;
     duration: 1 | 2;
     reason: string;
-    reasonCode?: 'NO_LAB_SLOT' | 'SATURATED' | 'DAILY_MAX';
+    reasonCode?:
+      | 'NO_LAB_SLOT'
+      | 'SATURATED'
+      | 'DAILY_MAX'
+      | 'TEACHER_OVER_OPEN_HOURS'
+      | 'TEACHER_SHIFT_LIMITED';
   }>;
   swapRecoveries: number;
   splitFallbacks: number;

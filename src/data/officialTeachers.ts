@@ -1,4 +1,6 @@
 import { parseTeachersCsv } from '../utils/teacherCsv';
+import { getOfficialHrStaffRecords, mergeHrStaffIntoTeachers } from '../utils/hrStaffSync';
+import { applyOfficialHomeroomsToRoster } from '../utils/homeroomAssignments';
 import type { TeacherProfile } from '../types/school';
 
 const OFFICIAL_TEACHERS_CSV = `TeacherID,FamilyName,GivenName,FullName,Gender,DOB,Phone,Specialization,Subject,Position,Department,AcademicYear,TeachingClasses,Status
@@ -58,5 +60,7 @@ const OFFICIAL_TEACHERS_CSV = `TeacherID,FamilyName,GivenName,FullName,Gender,DO
 "2400078","ម៉ី","ស៊ីណាត","ម៉ី ស៊ីណាត","","","093554461","កសិកម្ម(Agriculture)","កសិកម្ម","បង្រៀន","បង្រៀន","2026-2027","7B;7C;7D;7E;7F;8E;9B;9D;9E;11C;12D","active"`;
 
 export function getOfficialTeachersRoster(): TeacherProfile[] {
-  return parseTeachersCsv(OFFICIAL_TEACHERS_CSV, '2026-2027');
+  const base = parseTeachersCsv(OFFICIAL_TEACHERS_CSV, '2026-2027');
+  const merged = mergeHrStaffIntoTeachers(base, getOfficialHrStaffRecords(), '2026-2027').mergedTeachers;
+  return applyOfficialHomeroomsToRoster(merged);
 }

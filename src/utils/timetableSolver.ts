@@ -295,6 +295,20 @@ function buildWorkloads(params: {
   const { classes, subjects, curriculum, teachers, accounts, config, existingPinned } = params;
   const activeClasses = classes.filter((c) => c.status === 'ACTIVE');
 
+  // Disambiguate homeroom IDs when 2+ active classes share the same roomName label in Sheets
+  // (prevents a shared building/floor name from deadlocking a class's Khmer/Math homeroom slots!).
+  const roomCounts = new Map<string, number>();
+  for (const c of activeClasses) {
+    const raw = (c.roomName || '').trim();
+    if (raw) roomCounts.set(raw, (roomCounts.get(raw) ?? 0) + 1);
+  }
+  const homeroomIdFor = (c: SchoolClass): string => {
+    const raw = (c.roomName || '').trim();
+    if (!raw) return `RM-${c.classCode}`;
+    if ((roomCounts.get(raw) ?? 0) > 1) return `${raw}·${c.classCode}`;
+    return raw;
+  };
+
   const { teacherLookup, teacherPairs, activeTeachers, syncedPairsCount } =
     buildEffectiveTeacherLookup({ classes, subjects, teachers, accounts });
 
@@ -354,7 +368,7 @@ function buildWorkloads(params: {
           teacherId: teacher.teacherId,
           requiresLab: needsLab,
           duration: dur,
-          homeroomId: cls.roomName || `RM-${cls.classCode}`,
+          homeroomId: homeroomIdFor(cls),
         });
       });
     }
@@ -796,6 +810,20 @@ export function runSmartTimetableSolver(params: {
   const subMap = new Map(subjects.map((s) => [s.code, s]));
   const teacherMap = new Map(teachers.map((t) => [t.teacherId, t]));
 
+  // Keep unique homeroom IDs consistent between buildWorkloads and repair swaps
+  const activeClassRooms = new Map<string, number>();
+  for (const c of classes) {
+    if (c.status !== 'ACTIVE') continue;
+    const raw = (c.roomName || '').trim();
+    if (raw) activeClassRooms.set(raw, (activeClassRooms.get(raw) ?? 0) + 1);
+  }
+  const resolveHomeroomId = (c: SchoolClass | undefined, fallbackCode: string): string => {
+    const raw = (c?.roomName || '').trim();
+    if (!raw) return `RM-${fallbackCode}`;
+    if ((activeClassRooms.get(raw) ?? 0) > 1) return `${raw}·${fallbackCode}`;
+    return raw;
+  };
+
   const pinnedSlots = existingSlots.filter(
     (s) => s.semester === semester && (s.isPinned || s.isManualLock)
   );
@@ -810,18 +838,36 @@ export function runSmartTimetableSolver(params: {
   });
 
   const totalHours = blocks.reduce((s, b) => s + b.duration, 0);
-  let idSeq = 0;
 
-  // Occupancy maps
+  const solvePass = (
+    strategy: 'mrv_balanced' | 'core_first' | 'relaxed'
+  ): TimetableRunResult => {
+    let idSeq = 0;
+
+    // Occupancy maps
   const placed: TimetableSlot[] = [...pinnedSlots];
   const classOcc = new Set<string>(); // `${classCode}|${day}|${period}`
   const teacherOcc = new Set<string>(); // `${teacherId}|${day}|${period}`
   const roomOcc = new Set<string>(); // `${roomId}|${day}|${period}`
-  const classSubDayOcc = new Set<string>(); // `${classCode}|${subjectCode}|${day}` (max 1 block/day)
   const classSubDayHours = new Map<string, number>(); // `${classCode}|${subjectCode}|${day}` (strictly 1h or 2h/day)
   const classDayLoad = new Map<string, number>(); // `${classCode}|${day}`
   const teacherDayLoad = new Map<string, number>(); // `${teacherId}|${day}`
   const globalDayLoad = new Map<DayOfWeek, number>();
+
+  // Precompute total assigned weekly hours per teacher across all scheduled blocks + pinned slots
+  const teacherTotalAssignedHours = new Map<string, number>();
+  for (const sl of pinnedSlots) {
+    teacherTotalAssignedHours.set(
+      sl.teacherId,
+      (teacherTotalAssignedHours.get(sl.teacherId) ?? 0) + sl.duration
+    );
+  }
+  for (const b of blocks) {
+    teacherTotalAssignedHours.set(
+      b.teacherId,
+      (teacherTotalAssignedHours.get(b.teacherId) ?? 0) + b.duration
+    );
+  }
 
   const markSlot = (sl: TimetableSlot, add: boolean) => {
     const periods = getCoveredPeriods(sl, config.morningPeriods);
@@ -843,14 +889,14 @@ export function runSmartTimetableSolver(params: {
     const cd = `${sl.classCode}|${sl.day}`;
     const td = `${sl.teacherId}|${sl.day}`;
     if (add) {
-      classSubDayOcc.add(csd);
       classSubDayHours.set(csd, (classSubDayHours.get(csd) ?? 0) + sl.duration);
       classDayLoad.set(cd, (classDayLoad.get(cd) ?? 0) + sl.duration);
       teacherDayLoad.set(td, (teacherDayLoad.get(td) ?? 0) + sl.duration);
       globalDayLoad.set(sl.day, (globalDayLoad.get(sl.day) ?? 0) + sl.duration);
     } else {
-      classSubDayOcc.delete(csd);
-      classSubDayHours.set(csd, Math.max(0, (classSubDayHours.get(csd) ?? 0) - sl.duration));
+      const nextSubH = Math.max(0, (classSubDayHours.get(csd) ?? 0) - sl.duration);
+      if (nextSubH === 0) classSubDayHours.delete(csd);
+      else classSubDayHours.set(csd, nextSubH);
       classDayLoad.set(cd, Math.max(0, (classDayLoad.get(cd) ?? 0) - sl.duration));
       teacherDayLoad.set(td, Math.max(0, (teacherDayLoad.get(td) ?? 0) - sl.duration));
       globalDayLoad.set(sl.day, Math.max(0, (globalDayLoad.get(sl.day) ?? 0) - sl.duration));
@@ -872,10 +918,12 @@ export function runSmartTimetableSolver(params: {
 
     for (const day of DAYS_OF_WEEK) {
       if (!effWorkingDays.includes(day)) continue;
-      // Strict rule: each subject has ONLY 1h or 2h per day (max 1 block, never > 2h)
+      // Strict rule: each subject has ONLY 1h or 2h per day (never > 2h!)
+      // Strongly prefer spreading separate blocks across different days (soft penalty below),
+      // while allowing two 1h blocks on the same day (= 2h total) instead of deadlocking as unplaced.
       const csd = `${block.classCode}|${block.subjectCode}|${day}`;
-      if (classSubDayOcc.has(csd)) continue;
-      if ((classSubDayHours.get(csd) ?? 0) + block.duration > 2) continue;
+      const existingSubDayH = classSubDayHours.get(csd) ?? 0;
+      if (existingSubDayH + block.duration > 2) continue;
 
       // Hard daily cap per class: max 6h Mon–Fri, max 4h Saturday
       const currentClassDay = classDayLoad.get(`${block.classCode}|${day}`) ?? 0;
@@ -905,6 +953,11 @@ export function runSmartTimetableSolver(params: {
 
         // Soft penalty scoring (Lower = Better!)
         let penalty = 0;
+
+        // 0. Strongly prefer separate days when a subject already has 1h on this day (2h/day still allowed as fallback)
+        if (existingSubDayH > 0) {
+          penalty += 30;
+        }
 
         // 1. Strongly favor filling days still below minimum (4h Mon–Fri, 3h Sat)
         if (currentClassDay < minForDay) {
@@ -940,27 +993,27 @@ export function runSmartTimetableSolver(params: {
           if (existingSameShiftOrders.length + block.duration > 3) penalty += 9;
         }
 
-        // 4. Subject Time-of-Day Preference:
-        //    - Heavy core (Khmer, Math, Physics, Chem, Bio) stay in Morning M1–M4
-        //    - Practical/elective/lab (PE, Art, Home Ec, Agri, ICT) & social/lang fill Afternoon A1–A2
+        // 4. Subject Time-of-Day Preference (softened on fallback passes to maximize placement!)
         const usesA3 = periods.includes('A3');
-        if (block.subjectCode === 'pe') {
-          if (period === 'A2' || period === 'M1') penalty -= 10;
-          else if (period === 'A1') penalty -= 4;
-          else if (!usesA3) penalty += 6;
-        } else if (AFTERNOON_PREFERRED_SUBJECTS.has(block.subjectCode)) {
-          if (candShift === 'PM' && !usesA3) penalty -= 14;
-          else if (candShift === 'AM') penalty += 8;
-        } else if (AFTERNOON_OK_SUBJECTS.has(block.subjectCode)) {
-          if (candShift === 'PM' && !usesA3) penalty -= 6;
-        }
-        if (HEAVY_SUBJECTS.has(block.subjectCode)) {
-          if (candShift === 'AM' && PERIOD_META[period].order <= 4) penalty -= 6;
-          if (candShift === 'PM' && !usesA3) penalty += 8;
+        if (strategy !== 'relaxed') {
+          if (block.subjectCode === 'pe') {
+            if (period === 'A2' || period === 'M1') penalty -= 10;
+            else if (period === 'A1') penalty -= 4;
+            else if (!usesA3) penalty += 6;
+          } else if (AFTERNOON_PREFERRED_SUBJECTS.has(block.subjectCode)) {
+            if (candShift === 'PM' && !usesA3) penalty -= strategy === 'mrv_balanced' ? 14 : 4;
+            else if (candShift === 'AM') penalty += strategy === 'mrv_balanced' ? 8 : 2;
+          } else if (AFTERNOON_OK_SUBJECTS.has(block.subjectCode)) {
+            if (candShift === 'PM' && !usesA3) penalty -= strategy === 'mrv_balanced' ? 6 : 2;
+          }
+          if (HEAVY_SUBJECTS.has(block.subjectCode)) {
+            if (candShift === 'AM' && PERIOD_META[period].order <= 4) penalty -= strategy === 'mrv_balanced' ? 6 : 2;
+            if (candShift === 'PM' && !usesA3) penalty += strategy === 'mrv_balanced' ? 8 : 2;
+          }
         }
 
         // 5. Avoid stacking 3 consecutive heavy subjects in same shift
-        if (HEAVY_SUBJECTS.has(block.subjectCode)) {
+        if (strategy === 'mrv_balanced' && HEAVY_SUBJECTS.has(block.subjectCode)) {
           const prevHeavy = placed.filter(
             (sl) =>
               sl.classCode === block.classCode &&
@@ -984,8 +1037,23 @@ export function runSmartTimetableSolver(params: {
     return candidates;
   };
 
-  // Dynamic MRV loop
+  // Pre-order blocks according to strategy (core_first places 2h & heavy subjects first)
   const remaining = [...blocks];
+  if (strategy === 'core_first') {
+    remaining.sort((a, b) => {
+      const aScore = (HEAVY_SUBJECTS.has(a.subjectCode) ? 10 : 0) + a.duration * 4 + (a.requiresLab ? 6 : 0);
+      const bScore = (HEAVY_SUBJECTS.has(b.subjectCode) ? 10 : 0) + b.duration * 4 + (b.requiresLab ? 6 : 0);
+      return bScore - aScore;
+    });
+  } else if (strategy === 'relaxed') {
+    // Place largest duration & highest-load teacher blocks first
+    remaining.sort((a, b) => {
+      const aLoad = teacherTotalAssignedHours.get(a.teacherId) ?? 0;
+      const bLoad = teacherTotalAssignedHours.get(b.teacherId) ?? 0;
+      return b.duration - a.duration || bLoad - aLoad || Number(b.requiresLab) - Number(a.requiresLab);
+    });
+  }
+
   const unplaced: TimetableRunResult['unplaced'] = [];
   let swapRecoveries = 0;
   let splitFallbacks = 0;
@@ -1069,23 +1137,6 @@ export function runSmartTimetableSolver(params: {
 
         const candsNow = getValidCandidates(block);
         if (candsNow.length > 0) {
-          const target = candsNow[0];
-          const placedTarget: TimetableSlot = {
-            semester,
-            id: `swap-${semester}-${block.id}-${++idSeq}`,
-            classCode: block.classCode,
-            subjectCode: block.subjectCode,
-            teacherId: block.teacherId,
-            day: target.day,
-            period: target.period,
-            roomId: target.roomId,
-            duration: block.duration,
-            isPinned: false,
-            isManualLock: false,
-          };
-          placed.push(placedTarget);
-          markSlot(placedTarget, true);
-
           const blockerClass = classMap.get(blocker.classCode);
           const blockerSub = subMap.get(blocker.subjectCode);
           const blockerDemand = blockerClass
@@ -1105,26 +1156,82 @@ export function runSmartTimetableSolver(params: {
             teacherId: blocker.teacherId,
             requiresLab: Boolean(blockerSub?.requiresLab && !config.allowIctTheoryInHomeroom),
             duration: blocker.duration,
-            homeroomId: blockerClass?.roomName || `RM-${blocker.classCode}`,
+            homeroomId: resolveHomeroomId(blockerClass, blocker.classCode),
           };
-          const relocCands = getValidCandidates(blockerBlock);
-          if (relocCands.length > 0) {
-            const relocPick = relocCands[0];
-            const movedBlocker: TimetableSlot = {
-              ...blocker,
-              day: relocPick.day,
-              period: relocPick.period,
-              roomId: relocPick.roomId,
+
+          for (const target of candsNow.slice(0, 8)) {
+            const placedTarget: TimetableSlot = {
+              semester,
+              id: `swap-${semester}-${block.id}-${++idSeq}`,
+              classCode: block.classCode,
+              subjectCode: block.subjectCode,
+              teacherId: block.teacherId,
+              day: target.day,
+              period: target.period,
+              roomId: target.roomId,
+              duration: block.duration,
+              isPinned: false,
+              isManualLock: false,
             };
-            placed.push(movedBlocker);
-            markSlot(movedBlocker, true);
-            swapRecoveries++;
-            repaired = true;
-            break;
-          } else {
+            placed.push(placedTarget);
+            markSlot(placedTarget, true);
+
+            const relocCands = getValidCandidates(blockerBlock);
+            if (relocCands.length > 0) {
+              const relocPick = relocCands[0];
+              const movedBlocker: TimetableSlot = {
+                ...blocker,
+                day: relocPick.day,
+                period: relocPick.period,
+                roomId: relocPick.roomId,
+              };
+              placed.push(movedBlocker);
+              markSlot(movedBlocker, true);
+              swapRecoveries++;
+              repaired = true;
+              break;
+            }
+
+            // If blocker is 2h and allowSplit2h is ON, try splitting blocker into 1h + 1h during repair!
+            if (blocker.duration === 2 && config.allowSplit2h) {
+              const halfA = getValidCandidates({ ...blockerBlock, duration: 1 });
+              if (halfA.length > 0) {
+                const slotA: TimetableSlot = {
+                  ...blocker,
+                  id: `${blocker.id}-sa-${++idSeq}`,
+                  day: halfA[0].day,
+                  period: halfA[0].period,
+                  roomId: halfA[0].roomId,
+                  duration: 1,
+                };
+                placed.push(slotA);
+                markSlot(slotA, true);
+                const halfB = getValidCandidates({ ...blockerBlock, duration: 1 });
+                if (halfB.length > 0) {
+                  const slotB: TimetableSlot = {
+                    ...blocker,
+                    id: `${blocker.id}-sb-${++idSeq}`,
+                    day: halfB[0].day,
+                    period: halfB[0].period,
+                    roomId: halfB[0].roomId,
+                    duration: 1,
+                  };
+                  placed.push(slotB);
+                  markSlot(slotB, true);
+                  swapRecoveries++;
+                  splitFallbacks++;
+                  repaired = true;
+                  break;
+                }
+                placed.pop();
+                markSlot(slotA, false);
+              }
+            }
+
             placed.pop();
             markSlot(placedTarget, false);
           }
+          if (repaired) break;
         }
         placed.splice(blockerIdx, 0, blocker);
         markSlot(blocker, true);
@@ -1147,24 +1254,89 @@ export function runSmartTimetableSolver(params: {
       (d) =>
         (classDayLoad.get(`${block.classCode}|${d}`) ?? 0) + block.duration > getDailyMaxHours(d)
     );
-    const reasonCode: 'NO_LAB_SLOT' | 'SATURATED' | 'DAILY_MAX' = block.requiresLab
-      ? 'NO_LAB_SLOT'
-      : hitDailyMax
-        ? 'DAILY_MAX'
-        : 'SATURATED';
+    const tEffDays = teacher ? getEffectiveTeacherWorkingDays(teacher) : [];
+    const teacherOpenHours = teacher
+      ? tEffDays.reduce((sum, d) => {
+          let hrs = 0;
+          if (teacher.shift === 'AM' || teacher.shift === 'BOTH') {
+            hrs += d === 'Sat' ? Math.min(config.morningPeriods, 4) : config.morningPeriods;
+          }
+          if ((teacher.shift === 'PM' || teacher.shift === 'BOTH') && d !== 'Sat') {
+            hrs += 3;
+          }
+          return sum + hrs;
+        }, 0)
+      : 0;
+    const teacherAssignedHours = teacherTotalAssignedHours.get(block.teacherId) ?? 0;
+
+    let reasonCode: TimetableRunResult['unplaced'][number]['reasonCode'] = 'SATURATED';
+    if (block.requiresLab) {
+      reasonCode = 'NO_LAB_SLOT';
+    } else if (teacher && teacherAssignedHours > teacherOpenHours) {
+      reasonCode = 'TEACHER_OVER_OPEN_HOURS';
+    } else if (teacher && teacher.shift !== 'BOTH' && block.classShift === 'BOTH') {
+      reasonCode = 'TEACHER_SHIFT_LIMITED';
+    } else if (hitDailyMax) {
+      reasonCode = 'DAILY_MAX';
+    }
+
+    // Exact slot-level blocker diagnostics across open periods so the cause is never a mystery
+    let blockedByClass = 0;
+    let blockedByTeacher = 0;
+    let blockedByRoom = 0;
+    let blockedBySubCap = 0;
+    let openChecked = 0;
+    if (teacher) {
+      const effDays = getEffectiveTeacherWorkingDays(teacher);
+      const allowedPeriods = getPeriodsForShift(block.classShift, config.morningPeriods);
+      const teacherPeriods = new Set(getPeriodsForShift(teacher.shift, config.morningPeriods));
+      const roomChoices = block.requiresLab ? config.labRooms : [block.homeroomId];
+      for (const day of DAYS_OF_WEEK) {
+        if (!effDays.includes(day)) continue;
+        const subDayH = classSubDayHours.get(`${block.classCode}|${block.subjectCode}|${day}`) ?? 0;
+        const classDayH = classDayLoad.get(`${block.classCode}|${day}`) ?? 0;
+        const dayMax = getDailyMaxHours(day);
+        for (const p of allowedPeriods) {
+          if (!teacherPeriods.has(p) || isPeriodClosedOnDay(day, p)) continue;
+          openChecked++;
+          const cBusy = classOcc.has(`${block.classCode}|${day}|${p}`) || classDayH + block.duration > dayMax;
+          const tBusy = teacherOcc.has(`${block.teacherId}|${day}|${p}`);
+          const rBusy = !roomChoices.some((rm) => !roomOcc.has(`${rm}|${day}|${p}`));
+          if (subDayH + block.duration > 2) blockedBySubCap++;
+          if (cBusy) blockedByClass++;
+          if (tBusy) blockedByTeacher++;
+          if (rBusy) blockedByRoom++;
+        }
+      }
+    }
+    const classTotalH = DAYS_OF_WEEK.reduce(
+      (s, d) => s + (classDayLoad.get(`${block.classCode}|${d}`) ?? 0),
+      0
+    );
+    const diagDetail = `Class ${block.classCode}: ${classTotalH}/34h (${blockedByClass}/${openChecked} busy) · Teacher: ${blockedByTeacher}/${openChecked} busy · Room ${block.homeroomId}: ${blockedByRoom}/${openChecked} busy · 2h/day cap: ${blockedBySubCap}`;
 
     unplaced.push({
       classCode: block.classCode,
       subjectCode: block.subjectCode,
       teacherId: block.teacherId,
+      teacherName: teacher?.khmerName || teacher?.fullName || block.teacherId,
+      teacherShift: teacher?.shift,
+      teacherDaysCount: tEffDays.length,
+      teacherAssignedHours,
+      teacherOpenHours,
+      diagDetail,
       duration: block.duration,
       reasonCode,
       reason:
         reasonCode === 'NO_LAB_SLOT'
           ? 'No free Computer Lab + teacher + class slot available'
-          : reasonCode === 'DAILY_MAX'
-            ? 'All allowed days reached daily cap (6h Mon–Fri, 4h Sat)'
-            : 'Teacher/class schedule saturated under current working days & shift',
+          : reasonCode === 'TEACHER_OVER_OPEN_HOURS'
+            ? `${teacher?.khmerName ?? block.teacherId} has ${teacherAssignedHours}h assigned but only ${teacherOpenHours}h open (${teacher?.shift}, ${tEffDays.length}d)`
+            : reasonCode === 'TEACHER_SHIFT_LIMITED'
+              ? `${teacher?.khmerName ?? block.teacherId} is restricted to ${teacher?.shift} shift (${tEffDays.length}d) — switch to BOTH`
+              : reasonCode === 'DAILY_MAX'
+                ? 'All allowed days reached daily cap (6h Mon–Fri, 4h Sat)'
+                : 'Teacher/class schedule saturated under current working days & shift',
     });
   }
 
@@ -1259,6 +1431,34 @@ export function runSmartTimetableSolver(params: {
     softPenaltyScore,
     dayDistribution,
     dailyCompliance,
+    elapsedMs: Math.round(performance.now() - start),
+  };
+  };
+
+  // Run fast multi-pass fallback so aesthetic preferences never leave blocks unplaced
+  const compareResults = (a: TimetableRunResult, b: TimetableRunResult): number => {
+    const aUnp = a.unplaced.reduce((s, u) => s + u.duration, 0);
+    const bUnp = b.unplaced.reduce((s, u) => s + u.duration, 0);
+    if (aUnp !== bUnp) return aUnp - bUnp;
+    if (a.hardConflicts !== b.hardConflicts) return a.hardConflicts - b.hardConflicts;
+    const aA3 = a.lastResortA3Count ?? 0;
+    const bA3 = b.lastResortA3Count ?? 0;
+    if (aA3 !== bA3) return aA3 - bA3;
+    return a.softPenaltyScore - b.softPenaltyScore;
+  };
+
+  let best = solvePass('mrv_balanced');
+  if (best.unplaced.length > 0) {
+    const p2 = solvePass('core_first');
+    if (compareResults(p2, best) < 0) best = p2;
+  }
+  if (best.unplaced.length > 0) {
+    const p3 = solvePass('relaxed');
+    if (compareResults(p3, best) < 0) best = p3;
+  }
+
+  return {
+    ...best,
     elapsedMs: Math.round(performance.now() - start),
   };
 }

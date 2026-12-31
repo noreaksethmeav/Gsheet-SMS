@@ -3,6 +3,7 @@ import {
   DEFAULT_TEACHER_PASSWORD_HASH,
   normalizePhoneUsername,
 } from './passwordHash';
+import { normalizeSingleHomeroomClass } from './homeroomAssignments';
 import type {
   SchoolClass,
   Student,
@@ -324,10 +325,7 @@ export function applyTeacherSaveWithSync(params: {
       ? Number(cleanClasses[0].match(/^(\d+)/)?.[1]) || updatedTeacher.grade
       : updatedTeacher.grade;
 
-  const cleanHomeroom =
-    updatedTeacher.homeroomClass && cleanClasses.includes(normalizeClassCode(updatedTeacher.homeroomClass))
-      ? normalizeClassCode(updatedTeacher.homeroomClass)
-      : '';
+  const cleanHomeroom = normalizeSingleHomeroomClass(updatedTeacher.homeroomClass);
 
   const normalizedTeacher: TeacherProfile = {
     ...updatedTeacher,
@@ -676,10 +674,7 @@ export function applyAccountSaveWithSync(params: {
         cleanClasses.length > 0
           ? Number(cleanClasses[0].match(/^(\d+)/)?.[1]) || t.grade
           : t.grade;
-      const homeroomClass =
-        t.homeroomClass && cleanClasses.includes(normalizeClassCode(t.homeroomClass))
-          ? t.homeroomClass
-          : '';
+      const homeroomClass = normalizeSingleHomeroomClass(t.homeroomClass);
       const nextMap = normalizeSubjectClassMap(normalizedAccount.subjectClassMap, subjects, validSet);
       return {
         ...t,
