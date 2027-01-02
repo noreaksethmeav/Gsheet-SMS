@@ -1516,6 +1516,18 @@ export default function App() {
                   msg
                 );
               }}
+              onImportStudentsBundle={async (nextStudents, nextClasses, nextTeachers, msg) => {
+                await persistTabs(
+                  { Students: nextStudents, Classes: nextClasses, Teachers: nextTeachers },
+                  (prev) => ({
+                    ...prev,
+                    students: nextStudents,
+                    classes: nextClasses,
+                    teachers: nextTeachers,
+                  }),
+                  msg
+                );
+              }}
             />
           )}
 

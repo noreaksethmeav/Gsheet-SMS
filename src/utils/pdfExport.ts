@@ -57,3 +57,82 @@ export async function exportSheetsToA4PortraitPdf(
 
   pdf.save(filename);
 }
+
+/**
+ * Exports a DOM report element as a high-resolution JPEG image.
+ * Expands horizontal scroll containers and disables sticky offsets in the clone
+ * so wide tables (such as Score Audit Subject Matrix) are never clipped.
+ */
+export async function exportElementToJpeg(
+  element: HTMLElement,
+  filename: string,
+  quality = 0.94
+): Promise<void> {
+  const { default: html2canvas } = await import('html2canvas-pro');
+
+  if (document.fonts && typeof document.fonts.ready !== 'undefined') {
+    try {
+      await document.fonts.ready;
+    } catch {
+      // Proceed even if font readiness check fails
+    }
+  }
+
+  // Measure widest inner table so the cloned container fits all columns comfortably
+  let maxInnerWidth = element.scrollWidth;
+  element.querySelectorAll('table').forEach((tbl) => {
+    if (tbl.scrollWidth > maxInnerWidth) maxInnerWidth = tbl.scrollWidth;
+  });
+  const targetWidth = Math.max(1200, maxInnerWidth + 48);
+
+  const canvas = await html2canvas(element, {
+    scale: 2,
+    useCORS: true,
+    backgroundColor: '#ffffff',
+    logging: false,
+    width: targetWidth,
+    windowWidth: targetWidth + 64,
+    onclone: (_doc, clonedEl) => {
+      clonedEl.style.width = `${targetWidth}px`;
+      clonedEl.style.maxWidth = 'none';
+      clonedEl.style.padding = '24px';
+      clonedEl.style.backgroundColor = '#ffffff';
+      clonedEl.style.boxSizing = 'border-box';
+
+      // Show JPEG-only letterhead inside the exported image
+      clonedEl.querySelectorAll<HTMLElement>('[data-jpeg-header]').forEach((hdr) => {
+        hdr.classList.remove('hidden');
+        hdr.style.display = 'flex';
+      });
+
+      // Hide interactive-only controls inside the capture area
+      clonedEl.querySelectorAll<HTMLElement>('[data-jpeg-hide], .no-print').forEach((node) => {
+        node.style.display = 'none';
+      });
+
+      // Expand horizontal scroll wrappers so no columns are clipped
+      clonedEl.querySelectorAll<HTMLElement>('.overflow-x-auto, .overflow-auto').forEach((sc) => {
+        sc.style.overflow = 'visible';
+        sc.style.maxWidth = 'none';
+        sc.style.width = '100%';
+      });
+
+      // Flatten sticky cells/headers to avoid overlap artifacts in canvas output
+      clonedEl.querySelectorAll<HTMLElement>('.sticky').forEach((st) => {
+        st.style.position = 'static';
+        st.style.boxShadow = 'none';
+      });
+    },
+  });
+
+  const dataUrl = canvas.toDataURL('image/jpeg', quality);
+  const link = document.createElement('a');
+  link.href = dataUrl;
+  link.download = filename.toLowerCase().endsWith('.jpg') || filename.toLowerCase().endsWith('.jpeg')
+    ? filename
+    : `${filename}.jpg`;
+  document.body.appendChild(link);
+  link.click();
+  document.body.removeChild(link);
+}
+

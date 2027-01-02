@@ -5,6 +5,7 @@ import {
   Pencil,
   Plus,
   Search,
+  Sparkles,
   Square,
   Trash2,
   Upload,
@@ -18,8 +19,15 @@ import type {
   SchoolDatabase,
   ShiftType,
   Student,
+  TeacherProfile,
   TrackType,
 } from '../types/school';
+import {
+  OFFICIAL_COMMUNITY_ROSTERS,
+  applyCommunityRosterImport,
+  applyCommunityRostersBatch,
+  parseCommunityRosterCsv,
+} from '../utils/communityRosterImport';
 import {
   buildStudentsExportRows,
   downloadDelimitedCsv,
@@ -33,10 +41,17 @@ export function StudentsClassesView({
   db,
   onSaveStudents,
   onSaveClasses,
+  onImportStudentsBundle,
 }: {
   db: SchoolDatabase;
   onSaveStudents: (next: Student[], msg: string) => Promise<void>;
   onSaveClasses: (next: SchoolClass[], msg: string) => Promise<void>;
+  onImportStudentsBundle?: (
+    nextStudents: Student[],
+    nextClasses: SchoolClass[],
+    nextTeachers: TeacherProfile[],
+    msg: string
+  ) => Promise<void>;
 }) {
   const [tab, setTab] = useState<'students' | 'classes'>('students');
   const [search, setSearch] = useState('');
@@ -277,6 +292,89 @@ export function StudentsClassesView({
     });
   };
 
+  const openCommunityRosterConfirm = (
+    roster: ReturnType<typeof parseCommunityRosterCsv>,
+    sourceLabel: string
+  ) => {
+    if (!roster) return;
+    const plan = applyCommunityRosterImport(db, roster);
+    const hrLabel = plan.matchedTeacherId
+      ? `${plan.matchedTeacherName} (${plan.matchedTeacherId})`
+      : plan.matchedTeacherName
+        ? `${plan.matchedTeacherName} (not found in Teachers tab)`
+        : '—';
+    setConfirmAction({
+      title: `Import Class ${plan.classCode} (${plan.totalInRoster} Students)?`,
+      description: `Merges ${plan.totalInRoster} student(s) into Google Sheets (Students tab) and syncs Class ${plan.classCode} with homeroom teacher (1-to-1) in Classes & Teachers tabs.`,
+      details: [
+        `Source: ${sourceLabel}`,
+        `StudentCode: ${plan.firstAssignedCode} – ${plan.lastAssignedCode}${plan.renumberedCount > 0 ? ` (${plan.renumberedCount} temporary IDs upgraded)` : ''}`,
+        `Added: ${plan.addedCount} · Updated: ${plan.updatedCount} · Gender: ${plan.maleCount}M / ${plan.femaleCount}F`,
+        `Homeroom Teacher (បន្ទុកថ្នាក់): ${hrLabel}`,
+        plan.createdClass
+          ? `Class ${plan.classCode} will be created automatically in Classes tab.`
+          : `Class ${plan.classCode} will be kept ACTIVE with capacity ≥ ${plan.totalInRoster}.`,
+      ],
+      confirmLabel: `Import ${plan.classCode} (${plan.totalInRoster})`,
+      tone: 'emerald',
+      run: async () => {
+        const msg = `Imported Class ${plan.classCode} (${plan.totalInRoster} students · ${plan.firstAssignedCode}–${plan.lastAssignedCode})`;
+        if (onImportStudentsBundle) {
+          await onImportStudentsBundle(
+            plan.nextStudents,
+            plan.nextClasses,
+            plan.nextTeachers,
+            msg
+          );
+        } else {
+          await onSaveStudents(plan.nextStudents, msg);
+          await onSaveClasses(plan.nextClasses, `Synced Class ${plan.classCode} homeroom`);
+        }
+      },
+    });
+  };
+
+  const handleImportCommunityRosters = () => {
+    const batch = applyCommunityRostersBatch(db, OFFICIAL_COMMUNITY_ROSTERS);
+    const details = batch.perClass.map((res, idx) => {
+      const footerNote = OFFICIAL_COMMUNITY_ROSTERS[idx]?.footerHomeroomTeacherNote;
+      const hr = res.matchedTeacherId
+        ? `${res.matchedTeacherName} (${res.matchedTeacherId})`
+        : res.matchedTeacherName || '—';
+      const noteSuffix = footerNote ? ` · ${footerNote}` : '';
+      return `${res.classCode}: ${res.totalInRoster} (${res.firstAssignedCode}–${res.lastAssignedCode}) · ${res.maleCount}M/${res.femaleCount}F · HR: ${hr}${noteSuffix}`;
+    });
+    setConfirmAction({
+      title: `Import / Fix StudentCodes for 7A, 8A & 9A (${batch.totalStudents} Students)?`,
+      description: `Continues your database StudentCode sequence (${batch.firstAssignedCode} – ${batch.lastAssignedCode}) and syncs Classes & Teachers strictly 1-to-1.`,
+      details: [
+        `StudentCode: ${batch.firstAssignedCode} – ${batch.lastAssignedCode}${batch.totalRenumbered > 0 ? ` (${batch.totalRenumbered} temporary IDs upgraded)` : ''}`,
+        `Added: ${batch.totalAdded} · Updated: ${batch.totalUpdated}`,
+        ...details,
+      ],
+      confirmLabel: batch.totalRenumbered > 0
+        ? `Fix IDs & Sync (${batch.totalRenumbered})`
+        : `Import 7A/8A/9A (${batch.totalStudents})`,
+      tone: 'emerald',
+      run: async () => {
+        const msg = batch.totalRenumbered > 0
+          ? `Upgraded ${batch.totalRenumbered} StudentCodes (${batch.firstAssignedCode}–${batch.lastAssignedCode})`
+          : `Imported 7A/8A/9A (${batch.firstAssignedCode}–${batch.lastAssignedCode})`;
+        if (onImportStudentsBundle) {
+          await onImportStudentsBundle(
+            batch.nextStudents,
+            batch.nextClasses,
+            batch.nextTeachers,
+            msg
+          );
+        } else {
+          await onSaveStudents(batch.nextStudents, msg);
+          await onSaveClasses(batch.nextClasses, 'Synced 7A/8A/9A homerooms');
+        }
+      },
+    });
+  };
+
   const handleCsvUpload = (e: React.ChangeEvent<HTMLInputElement>) => {
     const file = e.target.files?.[0];
     if (!file) return;
@@ -284,6 +382,11 @@ export function StudentsClassesView({
     reader.onload = () => {
       const text = String(reader.result ?? '');
       const rows = parseCsvRows(text);
+      const communityRoster = parseCommunityRosterCsv(rows, classFilter !== 'ALL' ? classFilter : '');
+      if (communityRoster) {
+        openCommunityRosterConfirm(communityRoster, file.name);
+        return;
+      }
       const imported = parseStudentsSheetRows(rows, db.classes[0]?.classCode ?? '7A');
       if (imported.length === 0) return;
       setConfirmAction({
@@ -527,6 +630,15 @@ export function StudentsClassesView({
 
           {tab === 'students' ? (
             <>
+              <button
+                type="button"
+                onClick={handleImportCommunityRosters}
+                className="inline-flex items-center gap-1.5 rounded-lg border border-sky-600/40 bg-sky-50 px-3 py-2 text-xs font-semibold text-sky-800 hover:bg-sky-100 whitespace-nowrap shrink-0"
+                title="នាំចូលសិស្សថ្នាក់ 7A (45), 8A (40), 9A (39) សរុប 124 នាក់ និងភ្ជាប់គ្រូបន្ទុកថ្នាក់ 1-to-1"
+              >
+                <Sparkles className="h-3.5 w-3.5" />
+                នាំចូល 7A/8A/9A (124)
+              </button>
               <button
                 type="button"
                 onClick={handleExportStudentsCsv}

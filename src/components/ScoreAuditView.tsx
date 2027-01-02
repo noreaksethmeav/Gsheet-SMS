@@ -1,4 +1,4 @@
-import { useMemo, useState } from 'react';
+import { useMemo, useRef, useState } from 'react';
 import {
   AlertTriangle,
   CheckCircle2,
@@ -7,6 +7,7 @@ import {
   Download,
   FileSpreadsheet,
   Grid3X3,
+  ImageDown,
   List,
   Printer,
   RotateCcw,
@@ -24,6 +25,7 @@ import {
 import { useLanguage } from '../i18n/LanguageContext';
 import { getClassCurriculum } from '../utils/analytics';
 import { downloadCsv, downloadWorkbook } from '../utils/exports';
+import { exportElementToJpeg } from '../utils/pdfExport';
 import type {
   SchoolClass,
   SchoolDatabase,
@@ -180,6 +182,8 @@ export function ScoreAuditView({
   const [drillFilter, setDrillFilter] = useState<'missing' | 'entered' | 'all'>('missing');
   const [confirmSheets, setConfirmSheets] = useState(false);
   const [exporting, setExporting] = useState(false);
+  const [exportingJpeg, setExportingJpeg] = useState(false);
+  const reportCaptureRef = useRef<HTMLDivElement | null>(null);
 
   const activeClasses = useMemo(
     () =>
@@ -613,6 +617,18 @@ export function ScoreAuditView({
     }
   };
 
+  const handleExportJpeg = async () => {
+    if (!reportCaptureRef.current || exportingJpeg) return;
+    setExportingJpeg(true);
+    try {
+      const gradeTag = gradeFilter === 'ALL' ? 'all-grades' : `grade-${gradeFilter}`;
+      const filename = `score-audit-${viewMode}-${db.config.activeAcademicYear}-${termId}-${gradeTag}.jpg`;
+      await exportElementToJpeg(reportCaptureRef.current, filename);
+    } finally {
+      setExportingJpeg(false);
+    }
+  };
+
   const handleExportDrilldownCsv = () => {
     if (!drilldown) return;
     const rows: (string | number)[][] = [
@@ -763,6 +779,16 @@ export function ScoreAuditView({
               Google Sheets
             </button>
           )}
+          <button
+            type="button"
+            onClick={handleExportJpeg}
+            disabled={exportingJpeg}
+            className="inline-flex items-center gap-1.5 rounded-lg border border-sky-600/40 bg-sky-50 px-3 py-2 text-xs font-semibold text-sky-800 hover:bg-sky-100 disabled:opacity-60 whitespace-nowrap shrink-0"
+            title={pick('Export report as JPEG image', 'នាំចេញរបាយការណ៍ជារូបភាព JPEG', '导出为 JPEG 图片')}
+          >
+            <ImageDown className="h-3.5 w-3.5" />
+            {exportingJpeg ? pick('Exporting...', 'កំពុងនាំចេញ...', '导出中...') : 'JPEG'}
+          </button>
           <button
             type="button"
             onClick={() => window.print()}
@@ -975,6 +1001,40 @@ export function ScoreAuditView({
           </label>
         </div>
       </section>
+
+      {/* Exportable Report Area (KPI Strip + Active Audit Table) */}
+      <div ref={reportCaptureRef} className="space-y-4">
+        {/* Letterhead shown only inside exported JPEG image */}
+        <div
+          data-jpeg-header
+          className="hidden items-end justify-between border-b border-slate-300 pb-3"
+        >
+          <div>
+            <p className="text-lg font-bold text-[#59131A]">{getSchoolName(lang)}</p>
+            <p className="mt-0.5 text-sm font-semibold text-slate-800">
+              {t.menu.score_audit} ·{' '}
+              {viewMode === 'matrix'
+                ? pick('Subject Matrix', 'តារាងមុខវិជ្ជា', '科目矩阵')
+                : viewMode === 'detail'
+                  ? pick('Class × Subject Detail', 'លម្អិតមុខវិជ្ជា', '班级×科目')
+                  : pick('Summary', 'សង្ខេប', '汇总')}
+            </p>
+          </div>
+          <div className="text-right text-xs text-slate-600">
+            <p className="font-semibold text-slate-800">
+              {db.config.activeAcademicYear} · {termLabel}
+            </p>
+            <p>
+              {gradeFilter === 'ALL'
+                ? pick('All Grades (7–12)', 'គ្រប់កម្រិត (7–12)', '全部年级')
+                : pick(`Grade ${gradeFilter}`, `ថ្នាក់ទី ${gradeFilter}`, `${gradeFilter}年级`)}{' '}
+              · {totals.classCount} {pick('classes', 'ថ្នាក់', '个班')}
+            </p>
+            <p className="font-mono text-[11px] text-slate-500">
+              {new Date().toLocaleDateString('en-GB')}
+            </p>
+          </div>
+        </div>
 
       {/* KPI Strip focused on Class & Subject Done / Not Done */}
       <div className="grid grid-cols-2 gap-3 lg:grid-cols-4">
@@ -1449,6 +1509,7 @@ export function ScoreAuditView({
           )}
         </div>
       )}
+      </div>
 
       {/* Missing Students Drill-Down Modal */}
       {drilldown && (
